@@ -1,0 +1,17 @@
+{
+  "strategy": "least_connections",
+  "health_check_interval_seconds": 5,
+  "request_timeout_seconds": 300,
+  "workers": [
+    {
+      "name": "laptop-1-primary",
+      "url": "http://127.0.0.1:8001",
+      "enabled": true
+    },
+    {
+      "name": "laptop-2-teman",
+      "url": "http://192.168.20.163:8001",
+      "enabled": true
+    }
+  ]
+}

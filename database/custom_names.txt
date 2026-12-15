@@ -1,0 +1,6 @@
+# Tambahkan nama/istilah lokal khusus Anda di sini (1 kata per baris)
+# File ini otomatis dimuat offline oleh app/id_datasets.py untuk pemisahan kata yang menempel.
+# Contoh:
+# NGADILUWIH
+# PURWOKERTO
+# TAMALANREA

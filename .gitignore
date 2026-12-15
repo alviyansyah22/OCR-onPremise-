@@ -1,0 +1,13 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+models/*.onnx
+models/ollama/
+!models/.gitkeep
+storage/
+loadbalancer/results/
+*.log
+*.zip

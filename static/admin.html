@@ -1,0 +1,1328 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin CMS — OCR On-Premise</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/admin.css" />
+</head>
+<body class="cms-body">
+  <!-- Admin Login Overlay -->
+  <div id="loginOverlay" class="login-overlay hidden">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="logo-mark">CMS</div>
+        <div>
+          <h2>Admin CMS — OCR On-Premise</h2>
+          <p class="subtitle">Masuk menggunakan akun Administrator</p>
+        </div>
+      </div>
+      <form id="loginForm" class="login-form">
+        <label>
+          <span>Username Admin</span>
+          <input id="loginUsername" type="text" value="admin" required autocomplete="username" />
+        </label>
+        <label>
+          <span>Password</span>
+          <input id="loginPassword" type="password" placeholder="Masukkan password admin" required autocomplete="current-password" />
+        </label>
+        <div id="loginError" class="alert-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Masuk Admin CMS</button>
+      </form>
+      <p class="login-hint">Bukan admin? <a href="/user">Buka Portal User (/user)</a></p>
+    </div>
+  </div>
+
+  <!-- Non-Admin Forbidden Overlay -->
+  <div id="forbiddenOverlay" class="login-overlay hidden">
+    <div class="login-card" style="text-align:center;">
+      <div style="font-size:42px;margin-bottom:8px;">🔒</div>
+      <h2>Akses Khusus Administrator</h2>
+      <p class="subtitle" style="margin:8px 0 18px;">Akun Anda tidak memiliki hak akses Admin CMS. Silakan gunakan Portal User untuk pemrosesan OCR.</p>
+      <div style="display:flex;gap:8px;justify-content:center;">
+        <a href="/user" class="btn btn-primary">Ke Portal User (/user)</a>
+        <button id="forbiddenLogoutBtn" class="btn btn-outline">Ganti Akun</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="cms-shell">
+    <!-- Dark Enterprise Sidebar -->
+    <aside class="cms-sidebar">
+      <div class="cms-brand">
+        <div class="logo-mark">CMS</div>
+        <div>
+          <div class="cms-brand-title">OCR Admin CMS</div>
+          <div class="cms-brand-sub">On-Premise Control Panel</div>
+        </div>
+      </div>
+
+      <nav class="cms-nav" id="cmsNav">
+        <div class="cms-nav-group">Utama</div>
+        <button class="cms-nav-item active" data-section="dashboard">
+          <span class="nav-ico">📊</span><span>Dashboard</span>
+        </button>
+        <button class="cms-nav-item" data-section="verification">
+          <span class="nav-ico">✅</span><span>Antrean Verifikasi</span>
+          <span id="sidebarVerifyBadge" class="sidebar-badge hidden">0</span>
+        </button>
+
+        <div class="cms-nav-group">Konfigurasi IDP</div>
+        <button class="cms-nav-item" data-section="classes">
+          <span class="nav-ico">🏷️</span><span>Class &amp; Metadata</span>
+        </button>
+        <button class="cms-nav-item" data-section="workflows">
+          <span class="nav-ico">🔀</span><span>Workflow Builder</span>
+        </button>
+        <button class="cms-nav-item" data-section="templates">
+          <span class="nav-ico">📐</span><span>Template Layout</span>
+        </button>
+        <button class="cms-nav-item" data-section="learning">
+          <span class="nav-ico">🧠</span><span>Learning Center</span>
+          <span id="sidebarPendingBadge" class="sidebar-badge hidden">0</span>
+        </button>
+        <button class="cms-nav-item" data-section="vocabulary">
+          <span class="nav-ico">📚</span><span>Kamus &amp; Dataset</span>
+        </button>
+
+        <div class="cms-nav-group">Operasional OCR</div>
+        <button class="cms-nav-item" data-section="history">
+          <span class="nav-ico">🗂️</span><span>Riwayat &amp; Edit</span>
+        </button>
+        <button class="cms-nav-item" data-section="batches">
+          <span class="nav-ico">📦</span><span>Monitor Batch</span>
+        </button>
+
+        <div class="cms-nav-group">Sistem &amp; Integrasi</div>
+        <button class="cms-nav-item" data-section="webhooks">
+          <span class="nav-ico">🔗</span><span>Webhooks</span>
+        </button>
+        <button class="cms-nav-item" data-section="users">
+          <span class="nav-ico">👥</span><span>User &amp; Permission</span>
+        </button>
+        <button class="cms-nav-item" data-section="settings">
+          <span class="nav-ico">⚙️</span><span>Pengaturan &amp; Backup</span>
+        </button>
+        <button class="cms-nav-item" data-section="apikeys">
+          <span class="nav-ico">🔑</span><span>API Keys</span>
+        </button>
+        <button class="cms-nav-item" data-section="audit">
+          <span class="nav-ico">🛡️</span><span>Audit Log</span>
+        </button>
+      </nav>
+
+      <div class="cms-sidebar-footer">
+        <a href="/user" class="cms-footer-link">↗ Buka Portal User (/user)</a>
+        <a href="/docs" target="_blank" class="cms-footer-link">⚡ API Docs (Swagger)</a>
+        <button id="adminLogoutBtn" class="cms-footer-link cms-logout-btn">Keluar (<span id="adminUserLabel">admin</span>)</button>
+      </div>
+    </aside>
+
+    <!-- Main CMS Workspace -->
+    <div class="cms-main">
+      <header class="cms-topbar">
+        <div>
+          <h1 id="pageHeading" class="cms-heading">Dashboard</h1>
+          <p id="pageSubheading" class="subtitle">Ringkasan performa OCR on-premise, akurasi, learning, dan aktivitas sistem.</p>
+        </div>
+        <div class="topbar-actions">
+          <span id="adminEnginePill" class="status-pill">Engine...</span>
+          <span id="adminDbPill" class="status-pill">PostgreSQL...</span>
+          <button id="refreshCurrentBtn" class="btn btn-outline btn-sm">↻ Refresh</button>
+        </div>
+      </header>
+
+      <div class="cms-content">
+        <!-- ==================== 1. DASHBOARD ==================== -->
+        <section id="sec-dashboard" class="cms-section">
+          <div id="pendingAlertBanner" class="dash-alert hidden">
+            <div>
+              <strong>🔔 Ada <span id="dashPendingNum">0</span> aturan Learning menunggu persetujuan Admin!</strong>
+              <span class="muted" style="margin-left:6px;">Tinjau &amp; setujui agar otomatis meningkatkan akurasi OCR berikutnya.</span>
+            </div>
+            <button id="jumpLearningBtn" class="btn btn-primary btn-sm">Buka Learning Center →</button>
+          </div>
+
+          <!-- KPI Grid -->
+          <div class="kpi-grid">
+            <div class="kpi-card kpi-blue">
+              <div class="kpi-head">
+                <div class="kpi-label">Total Dokumen OCR</div>
+                <div class="kpi-ico">📄</div>
+              </div>
+              <div id="kpiDocs" class="kpi-val">0</div>
+              <div id="kpiDocsSub" class="kpi-sub">0 halaman • 0 dalam 24 jam</div>
+            </div>
+            <div class="kpi-card kpi-green">
+              <div class="kpi-head">
+                <div class="kpi-label">Rata-rata Akurasi</div>
+                <div class="kpi-ico">🎯</div>
+              </div>
+              <div id="kpiConf" class="kpi-val">0%</div>
+              <div id="kpiConfSub" class="kpi-sub">Rata-rata waktu: 0 dtk/dok</div>
+            </div>
+            <div class="kpi-card kpi-amber">
+              <div class="kpi-head">
+                <div class="kpi-label">Learning Center</div>
+                <div class="kpi-ico">🧠</div>
+              </div>
+              <div id="kpiLearn" class="kpi-val">0</div>
+              <div id="kpiLearnSub" class="kpi-sub">0 aktif • 0 pending • 0 kali diterapkan</div>
+            </div>
+            <div class="kpi-card kpi-purple">
+              <div class="kpi-head">
+                <div class="kpi-label">Template &amp; Batch</div>
+                <div class="kpi-ico">📐</div>
+              </div>
+              <div id="kpiTpl" class="kpi-val">0</div>
+              <div id="kpiTplSub" class="kpi-sub">Template aktif • 0 total batch</div>
+            </div>
+            <div class="kpi-card kpi-slate">
+              <div class="kpi-head">
+                <div class="kpi-label">Nilai Tagihan Terdeteksi</div>
+                <div class="kpi-ico">💰</div>
+              </div>
+              <div id="kpiTotalIdr" class="kpi-val" style="font-size:22px;">Rp 0</div>
+              <div id="kpiUsersSub" class="kpi-sub">0 User aktif • 0 API Key aktif</div>
+            </div>
+          </div>
+
+          <!-- Active Learning (Auto-Retrain ML) & Accuracy Drift Monitor -->
+          <div id="activeLearningDriftPanel" class="panel mt-lg" style="padding:14px 18px;">
+            <div class="toolbar" style="margin-bottom:6px;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <h2 class="panel-title" style="margin:0;">🧠 Self-Improving Active Learning &amp; Deteksi Penurunan Akurasi</h2>
+                <span id="mlAutoRetrainPill" class="status-pill status-ready">Auto-Retrain ML Aktif</span>
+              </div>
+              <button class="btn btn-outline btn-sm" data-jump="learning">Buka Learning Center →</button>
+            </div>
+            <div id="accuracyDriftContainer" style="font-size:12.5px;color:#475569;">Memeriksa stabilitas akurasi per Class &amp; Vendor...</div>
+          </div>
+
+          <!-- Executive Charts Row 1: Daily SVG Area Trend + Verification SVG Donut -->
+          <div class="dash-grid-2 mt-lg" style="grid-template-columns:1.75fr 1fr;">
+            <div class="panel">
+              <div class="toolbar" style="margin-bottom:10px;">
+                <div>
+                  <h2 id="trendChartTitle" class="panel-title" style="margin:0;">📈 Tren Volume Dokumen Harian</h2>
+                  <p class="subtitle" style="margin:2px 0 0 0;">Grafik SVG 100% offline • arahkan kursor ke titik untuk detail harian.</p>
+                </div>
+                <select id="dashDaysSelect" class="input-select" style="width:auto;min-width:115px;">
+                  <option value="7">7 Hari</option>
+                  <option value="14" selected>14 Hari</option>
+                  <option value="30">30 Hari</option>
+                  <option value="90">90 Hari</option>
+                </select>
+              </div>
+              <div id="trendChart" style="width:100%;min-height:220px;"></div>
+            </div>
+            <div class="panel">
+              <h2 class="panel-title">🍩 Rasio Otomatis Lolos vs Verifikasi</h2>
+              <p class="subtitle" style="margin:-6px 0 12px 0;">Proporsi dokumen yang lolos otomatis vs butuh tinjauan admin.</p>
+              <div id="verificationDonutWrap" style="display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap;min-height:195px;"></div>
+            </div>
+          </div>
+
+          <!-- Executive Charts Row 2: Accuracy per Class + Top Vendor Invoice Value -->
+          <div class="dash-grid-2 mt-lg">
+            <div class="panel">
+              <h2 class="panel-title">🎯 Skor Akurasi &amp; Volume per Class</h2>
+              <div id="docTypeChart" class="dist-list"></div>
+              <h3 class="sub-section-title mt-md">Performa Engine OCR</h3>
+              <div id="engineStatsList" class="engine-stats-list"></div>
+            </div>
+            <div class="panel">
+              <div class="toolbar" style="margin-bottom:8px;">
+                <div>
+                  <h2 class="panel-title" style="margin:0;">🏢 Top Vendor &amp; Total Nilai Tagihan (IDR)</h2>
+                  <p class="subtitle" style="margin:2px 0 0 0;">Agregasi otomatis dari Invoice, Kwitansi &amp; Faktur Pajak.</p>
+                </div>
+              </div>
+              <div id="topVendorsChart" class="dist-list"></div>
+            </div>
+          </div>
+
+          <!-- Recent Tables Row -->
+          <div class="dash-grid-2 mt-lg">
+            <div class="panel">
+              <div class="toolbar" style="margin-bottom:8px;">
+                <h2 class="panel-title" style="margin:0;">Dokumen Terbaru</h2>
+                <button class="btn btn-ghost btn-sm" data-jump="history">Lihat Semua →</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>File</th><th>Jenis</th><th>Akurasi</th><th>Status</th><th>Waktu</th></tr>
+                  </thead>
+                  <tbody id="dashRecentDocs"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="toolbar" style="margin-bottom:8px;">
+                <h2 class="panel-title" style="margin:0;">Aktivitas Audit Terbaru</h2>
+                <button class="btn btn-ghost btn-sm" data-jump="audit">Lihat Semua →</button>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>Waktu</th><th>Aktor</th><th>Aksi</th><th>IP</th></tr>
+                  </thead>
+                  <tbody id="dashRecentAudits"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 2. RIWAYAT & EDIT ==================== -->
+        <section id="sec-history" class="cms-section hidden">
+          <div class="panel">
+            <div class="toolbar">
+              <div>
+                <h2 class="panel-title">Riwayat Dokumen (PostgreSQL: OCR_Onpremises_db)</h2>
+                <p class="subtitle">Cari, tinjau preview dokumen, koreksi manual, dan export ulang.</p>
+              </div>
+              <div class="toolbar-controls">
+                <input id="historySearch" type="search" class="input-search" placeholder="Cari nama file atau isi teks..." />
+                <select id="historyDocType" class="input-select">
+                  <option value="all">Semua Jenis</option>
+                  <option value="general">Umum / PDF</option>
+                  <option value="ktp">KTP / Identitas</option>
+                  <option value="invoice">Invoice / Struk</option>
+                  <option value="table">Tabel</option>
+                  <option value="handwriting">Tulisan Tangan</option>
+                </select>
+                <button id="refreshHistoryBtn" class="btn btn-primary btn-sm">Cari</button>
+                <button id="bulkExportHistoryBtn" class="btn btn-success btn-sm hidden">📊 Export Rekap Excel (0)</button>
+                <button id="bulkDeleteHistoryBtn" class="btn btn-danger btn-sm hidden">🗑️ Hapus Terpilih (0)</button>
+              </div>
+            </div>
+            <div class="table-wrap mt-md">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th style="width:36px;text-align:center;"><input type="checkbox" id="historySelectAll" title="Pilih Semua" /></th>
+                    <th>Waktu</th>
+                    <th>Nama File</th>
+                    <th>Ukuran</th>
+                    <th>Jenis</th>
+                    <th>Akurasi</th>
+                    <th>Status</th>
+                    <th>Cuplikan Teks</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="historyTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 3. LEARNING CENTER ==================== -->
+        <section id="sec-learning" class="cms-section hidden">
+          <div class="panel">
+            <div class="toolbar">
+              <div>
+                <h2 class="panel-title">Learning Center (Persetujuan Admin)</h2>
+                <p class="subtitle">Tinjau preview dokumen asal sebelum menyetujui aturan koreksi untuk OCR berikutnya.</p>
+              </div>
+              <div class="toolbar-controls">
+                <select id="learningStatusFilter" class="input-select">
+                  <option value="all">Semua Status</option>
+                  <option value="pending">Menunggu Review (Pending)</option>
+                  <option value="approved">Aktif (Disetujui)</option>
+                  <option value="rejected">Ditolak</option>
+                </select>
+                <button id="refreshLearningBtn" class="btn btn-primary btn-sm">Refresh</button>
+              </div>
+            </div>
+
+            <div class="learning-add-grid mt-md">
+              <select id="learnDocType" class="input-select">
+                <option value="all">Semua Dokumen</option>
+                <option value="ktp">KTP</option>
+                <option value="invoice">Invoice / Struk</option>
+                <option value="table">Tabel</option>
+                <option value="general">Umum</option>
+              </select>
+              <input id="learnFieldName" type="text" placeholder="Field (misal: * atau date)" value="*" />
+              <input id="learnRawVal" type="text" placeholder="Teks salah (Raw OCR)" />
+              <input id="learnCorrVal" type="text" placeholder="Koreksi benar" />
+              <button id="addLearningBtn" class="btn btn-primary btn-sm">+ Tambah Aturan</button>
+            </div>
+
+            <div class="table-wrap mt-lg">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Status</th>
+                    <th>Jenis / Field</th>
+                    <th>Teks Asal (Raw)</th>
+                    <th>Koreksi Benar</th>
+                    <th>Dipakai (Hit)</th>
+                    <th>Dibuat Oleh</th>
+                    <th>Aksi Admin</th>
+                  </tr>
+                </thead>
+                <tbody id="learningTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 4. TEMPLATE LAYOUT ==================== -->
+        <section id="sec-templates" class="cms-section hidden">
+          <div class="tpl-guide-banner">
+            <div class="guide-step"><span class="step-num">1</span><span>Unggah 1 contoh dokumen (PDF / JPG / PNG)</span></div>
+            <div class="guide-step"><span class="step-num">2</span><span>Klik label field, lalu <strong>tarik kotak</strong> di atas teksnya</span></div>
+            <div class="guide-step"><span class="step-num">3</span><span>Cek hasil baca instan tiap kotak, lalu <strong>Simpan Template</strong></span></div>
+          </div>
+
+          <div class="layout" style="padding:0;margin-top:14px;grid-template-columns:360px 1fr;">
+            <section class="panel">
+              <h2 class="panel-title">Buat Template Layout</h2>
+              <div class="input-group mt-md">
+                <label for="tplSampleInput">1. Pilih Contoh Dokumen (PDF / JPG / PNG)</label>
+                <input id="tplSampleInput" type="file" accept=".png,.jpg,.jpeg,.webp,.tiff,.tif,.pdf" />
+              </div>
+              <div class="input-group mt-md">
+                <label for="tplNameInput">2. Nama Template</label>
+                <input id="tplNameInput" type="text" placeholder="Contoh: Invoice PT Dela Cemara" />
+              </div>
+              <div class="input-group mt-md">
+                <label for="tplKeywordsInput">3. Kata Kunci Auto-Match (pisahkan koma)</label>
+                <input id="tplKeywordsInput" type="text" placeholder="Contoh: DELA CEMARA INDAH" />
+              </div>
+              <div class="input-group mt-md">
+                <label>4. Pilih Field (atau muat dari Class), Lalu Tarik Kotak →</label>
+                <select id="tplLoadClassSelect" class="input-select" style="width:100%;margin-bottom:8px;">
+                  <option value="">-- Muat Tombol Field dari Class Dokumen --</option>
+                </select>
+                <div id="tplQuickPills" class="quick-pills">
+                  <button type="button" class="qpill active" data-name="nama_vendor" data-type="text">Nama Vendor</button>
+                  <button type="button" class="qpill" data-name="nama_pembeli" data-type="text">Nama Pembeli</button>
+                  <button type="button" class="qpill" data-name="no_invoice" data-type="text">No. Invoice</button>
+                  <button type="button" class="qpill" data-name="faktur_pajak" data-type="text">Faktur Pajak</button>
+                  <button type="button" class="qpill" data-name="tanggal" data-type="date">Tanggal</button>
+                  <button type="button" class="qpill" data-name="jatuh_tempo" data-type="date">Jatuh Tempo</button>
+                  <button type="button" class="qpill" data-name="subtotal_dpp" data-type="number">Subtotal / DPP</button>
+                  <button type="button" class="qpill" data-name="ppn_pajak" data-type="number">PPN / Pajak</button>
+                  <button type="button" class="qpill" data-name="grand_total" data-type="number">Grand Total</button>
+                  <button type="button" class="qpill" data-name="no_po" data-type="text">No. PO</button>
+                  <button type="button" class="qpill" data-name="field_custom" data-type="text">+ Lainnya</button>
+                </div>
+                <div id="customPillBar" class="custom-pill-bar hidden">
+                  <input id="customPillName" type="text" placeholder="Nama field baru (misal: no_rekening)" />
+                  <select id="customPillType">
+                    <option value="text">Teks</option>
+                    <option value="number">Angka</option>
+                    <option value="date">Tanggal</option>
+                  </select>
+                  <button type="button" id="addCustomPillBtn" class="btn btn-primary btn-sm">Pakai</button>
+                </div>
+                <div id="tplActiveHint" class="active-field-hint">
+                  Aktif: <strong>Nama Vendor</strong> — silakan tarik kotak di gambar kanan.
+                </div>
+              </div>
+              <div class="input-group mt-md">
+                <label>5. Field Ditandai (<span id="tplFieldCount">0</span>)</label>
+                <div id="tplFieldsList" class="tpl-fields-list">
+                  <p class="muted" style="font-size:12px;">Belum ada kotak ditandai.</p>
+                </div>
+              </div>
+              <div class="mt-md" style="display:flex;gap:8px;">
+                <button id="undoTplBoxBtn" class="btn btn-outline btn-sm">Undo</button>
+                <button id="clearTplBoxesBtn" class="btn btn-outline btn-sm">Reset</button>
+                <button id="saveTplBtn" class="btn btn-primary" style="flex:1;">Simpan Template</button>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="viewer-toolbar" style="border-radius:10px 10px 0 0;">
+                <div class="viewer-controls">
+                  <button type="button" id="tplZoomOut" class="btn-viewer">−</button>
+                  <span id="tplZoomLabel" class="zoom-label">Fit</span>
+                  <button type="button" id="tplZoomIn" class="btn-viewer">+</button>
+                  <button type="button" id="tplZoomFit" class="btn-viewer">Fit</button>
+                </div>
+                <span style="font-size:12px;color:#cbd5e1;">Klik &amp; tarik kotak di atas teks</span>
+              </div>
+              <div id="tplCanvasWrap" class="canvas-wrapper pdf-viewer-stage" style="min-height:560px;max-height:76vh;cursor:crosshair;border-radius:0 0 10px 10px;">
+                <canvas id="tplCanvas"></canvas>
+              </div>
+
+              <h2 class="panel-title mt-lg">Daftar Template Tersimpan</h2>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>Nama Template</th><th>Kata Kunci Auto-Match</th><th>Jumlah Field</th><th>Dibuat</th><th>Aksi</th></tr>
+                  </thead>
+                  <tbody id="templatesTableBody"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <!-- ==================== 5. MANAJEMEN USER ==================== -->
+        <section id="sec-users" class="cms-section hidden">
+          <div class="panel">
+            <h2 class="panel-title">Manajemen Akun User &amp; Role</h2>
+            <p class="subtitle">Kelola akun <strong>Operator</strong> (akses Portal User <code>/user</code>) dan <strong>Administrator</strong> (akses penuh CMS <code>/admin</code>).</p>
+
+            <div class="learning-add-grid mt-md">
+              <input id="newUserUsername" type="text" placeholder="Username (misal: staf_finance)" />
+              <input id="newUserFullName" type="text" placeholder="Nama lengkap" />
+              <input id="newUserPassword" type="password" placeholder="Password (min. 6 karakter)" />
+              <select id="newUserRole" class="input-select">
+                <option value="operator">Role: Operator (/user)</option>
+                <option value="admin">Role: Admin (/admin + /user)</option>
+              </select>
+              <button id="createUserBtn" class="btn btn-primary btn-sm">+ Buat User</button>
+            </div>
+
+            <div class="table-wrap mt-lg">
+              <table class="data-table">
+                <thead>
+                  <tr><th>ID</th><th>Username</th><th>Nama Lengkap</th><th>Role</th><th>Ringkasan Permission</th><th>Status</th><th>Login Terakhir</th><th>Aksi</th></tr>
+                </thead>
+                <tbody id="usersTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 5b. PENGATURAN SISTEM (SIZE FILE, PDF, RETENSI STORAGE) ==================== -->
+        <section id="sec-settings" class="cms-section hidden">
+          <div class="dash-grid-2">
+            <div class="panel">
+              <h2 class="panel-title">Batas Upload &amp; Pemrosesan OCR</h2>
+              <p class="subtitle">Perubahan disimpan ke PostgreSQL (<code>system_settings</code>) dan <strong>langsung berlaku tanpa restart server</strong>.</p>
+
+              <div class="settings-grid mt-lg">
+                <div class="input-group">
+                  <label for="setMaxFileMb">Maksimal Ukuran File Upload (MB)</label>
+                  <input id="setMaxFileMb" type="number" min="1" max="500" value="100" />
+                  <span class="muted" style="font-size:12px;">Rentang: 1 – 500 MB per file.</span>
+                </div>
+
+                <div class="input-group">
+                  <label for="setMaxPdfPages">Maksimal Halaman PDF per File</label>
+                  <input id="setMaxPdfPages" type="number" min="1" max="500" value="100" />
+                  <span class="muted" style="font-size:12px;">Rentang: 1 – 500 halaman.</span>
+                </div>
+
+                <div class="input-group">
+                  <label for="setPdfDpi">Resolusi Render PDF (DPI)</label>
+                  <input id="setPdfDpi" type="number" min="100" max="300" step="10" value="200" />
+                  <span class="muted" style="font-size:12px;">Disarankan 150–220 DPI untuk keseimbangan kecepatan CPU &amp; akurasi.</span>
+                </div>
+
+                <div class="input-group">
+                  <label for="setDefaultEngine">Engine OCR Default</label>
+                  <select id="setDefaultEngine" class="input-select" style="width:100%;">
+                    <option value="paddleocr">PaddleOCR (ONNX CPU)</option>
+                    <option value="tesseract">Tesseract OCR (ind+eng)</option>
+                    <option value="hybrid">Hybrid (PaddleOCR + Tesseract + Per-Field Crop)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="input-group mt-lg">
+                <label>Format File yang Diizinkan</label>
+                <div id="setAllowedExts" class="perm-grid mt-md">
+                  <label class="perm-check"><input type="checkbox" value=".pdf" checked /><span>PDF (<code>.pdf</code>)</span></label>
+                  <label class="perm-check"><input type="checkbox" value=".jpg" checked /><span>JPG (<code>.jpg</code>)</span></label>
+                  <label class="perm-check"><input type="checkbox" value=".jpeg" checked /><span>JPEG (<code>.jpeg</code>)</span></label>
+                  <label class="perm-check"><input type="checkbox" value=".png" checked /><span>PNG (<code>.png</code>)</span></label>
+                  <label class="perm-check"><input type="checkbox" value=".webp" checked /><span>WebP (<code>.webp</code>)</span></label>
+                  <label class="perm-check"><input type="checkbox" value=".tiff" checked /><span>TIFF (<code>.tiff</code>)</span></label>
+                  <label class="perm-check"><input type="checkbox" value=".tif" checked /><span>TIF (<code>.tif</code>)</span></label>
+                  <label class="perm-check"><input type="checkbox" value=".bmp" checked /><span>BMP (<code>.bmp</code>)</span></label>
+                </div>
+              </div>
+
+              <div class="input-group mt-lg">
+                <label class="perm-check">
+                  <input id="setWorkflowStrict" type="checkbox" checked />
+                  <span><strong>🔒 Aktifkan Workflow Export Gate</strong> (dokumen wajib lolos validasi &amp; finalisasi/approval sebelum tombol Export terbuka)</span>
+                </label>
+              </div>
+
+              <div class="mt-lg" style="display:flex;gap:10px;justify-content:flex-end;">
+                <button id="saveSettingsBtn" class="btn btn-primary">Simpan Pengaturan Upload</button>
+              </div>
+            </div>
+
+            <!-- Storage & Retention Panel -->
+            <div class="panel">
+              <h2 class="panel-title">Retensi Penyimpanan &amp; Pembersihan Storage</h2>
+              <p class="subtitle">Otomatis membersihkan gambar preview lama dan riwayat kadaluwarsa agar disk &amp; database server tidak penuh.</p>
+
+              <div class="storage-summary-grid mt-md">
+                <div class="storage-stat-box">
+                  <span class="kpi-label">Database PostgreSQL</span>
+                  <div id="storDbSize" class="storage-stat-val">0 MB</div>
+                  <span id="storDbRows" class="muted" style="font-size:12px;">0 dokumen • 0 audit log</span>
+                </div>
+                <div class="storage-stat-box">
+                  <span class="kpi-label">Storage Lokal (Drive D)</span>
+                  <div id="storPrevSize" class="storage-stat-val">0 MB</div>
+                  <span id="storPrevFiles" class="muted" style="font-size:12px;">0 file preview • Sisa disk: —</span>
+                </div>
+              </div>
+              <div id="storHealthBar" style="margin-top:10px;padding:8px 12px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-size:12px;font-weight:600;">
+                🛡️ Penjaga Kuota Storage &amp; DB: <span id="storHealthBadge">Aman</span> • <span id="storDriveInfo">Memuat info disk...</span>
+              </div>
+
+              <label class="perm-check mt-md">
+                <input id="setRetEnabled" type="checkbox" checked />
+                <span><strong>Aktifkan Auto-Cleanup &amp; Penjaga Kuota Otomatis</strong> (menjaga Drive D &amp; PostgreSQL tidak penuh)</span>
+              </label>
+
+              <div class="settings-grid mt-md">
+                <div class="input-group">
+                  <label for="setMaxStorageMb">Batas Kuota Storage Maksimal (MB)</label>
+                  <input id="setMaxStorageMb" type="number" min="0" max="102400" value="1024" />
+                  <span class="muted" style="font-size:11.5px;">Otomatis pangkas preview terlama jika melewati batas (default 1024 MB = 1 GB, 0 = bebas).</span>
+                </div>
+                <div class="input-group">
+                  <label for="setMaxDbDocs">Batas Maksimal Dokumen di DB</label>
+                  <input id="setMaxDbDocs" type="number" min="0" max="500000" value="5000" />
+                  <span class="muted" style="font-size:11.5px;">Otomatis pangkas dokumen non-learning terlama jika melebihi kuota (default 5000).</span>
+                </div>
+                <div class="input-group">
+                  <label for="setRetPreviewDays">Retensi Gambar Preview (Hari)</label>
+                  <input id="setRetPreviewDays" type="number" min="0" max="3650" value="30" />
+                  <span class="muted" style="font-size:11.5px;">0 = simpan selamanya (preview otomatis dikompresi ~80 KB/dok).</span>
+                </div>
+                <div class="input-group">
+                  <label for="setRetDocDays">Retensi Riwayat Dokumen OCR (Hari)</label>
+                  <input id="setRetDocDays" type="number" min="0" max="3650" value="90" />
+                  <span class="muted" style="font-size:11.5px;">0 = simpan selamanya.</span>
+                </div>
+                <div class="input-group">
+                  <label for="setRetAuditDays">Retensi Audit Log (Hari)</label>
+                  <input id="setRetAuditDays" type="number" min="0" max="3650" value="180" />
+                  <span class="muted" style="font-size:11.5px;">Juga dibatasi maks 50.000 baris otomatis.</span>
+                </div>
+                <div class="input-group">
+                  <label for="setHotfolderDays">Retensi File Hot Folder (Hari)</label>
+                  <input id="setHotfolderDays" type="number" min="0" max="365" value="7" />
+                  <span class="muted" style="font-size:11.5px;">Otomatis hapus file lama di <code>processed/</code> &amp; <code>output/</code>.</span>
+                </div>
+                <div class="input-group">
+                  <label for="setRetInterval">Interval Auto-Cleanup (Jam)</label>
+                  <input id="setRetInterval" type="number" min="1" max="168" value="6" />
+                  <span class="muted" style="font-size:11.5px;">Contoh: setiap 6 atau 24 jam (+ auto-hapus tmp &gt; 1 jam).</span>
+                </div>
+              </div>
+
+              <div id="retentionResultBox" class="alert-success hidden"></div>
+
+              <div class="mt-lg" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+                <button id="dryRunRetentionBtn" type="button" class="btn btn-outline">🔍 Simulasi (Dry-Run)</button>
+                <button id="runRetentionNowBtn" type="button" class="btn btn-danger">🧹 Bersihkan Sekarang</button>
+                <button id="saveRetentionBtn" type="button" class="btn btn-primary">Simpan Kebijakan Retensi</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Hot Folder / Auto-Watch Folder Panel -->
+          <div class="panel mt-lg">
+            <div class="toolbar" style="margin-bottom:10px;">
+              <div>
+                <h2 class="panel-title">📂 Hot Folder / Auto-Watch Folder (Zero-Click Scan)</h2>
+                <p class="subtitle">
+                  Arahkan mesin scanner / fotokopi kantor ke folder Inbox di Drive D. File baru otomatis diproses OCR, disimpan ke PostgreSQL, dan diexport ke folder Output.
+                </p>
+              </div>
+              <span id="hfStatusPill" class="status-pill">Nonaktif</span>
+            </div>
+
+            <div class="storage-summary-grid mt-md" style="grid-template-columns:repeat(4,1fr);">
+              <div class="storage-stat-box"><span class="kpi-label">Inbox Menunggu</span><div id="hfInboxCnt" class="storage-stat-val">0</div></div>
+              <div class="storage-stat-box"><span class="kpi-label">Sudah Diproses</span><div id="hfProcCnt" class="storage-stat-val">0</div></div>
+              <div class="storage-stat-box"><span class="kpi-label">File Output</span><div id="hfOutCnt" class="storage-stat-val">0</div></div>
+              <div class="storage-stat-box"><span class="kpi-label">Error</span><div id="hfErrCnt" class="storage-stat-val">0</div></div>
+            </div>
+
+            <label class="perm-check mt-md">
+              <input id="setHotfolderEnabled" type="checkbox" />
+              <span><strong>Aktifkan Hot Folder Watcher Otomatis</strong> (memantau folder Inbox di background secara berkala)</span>
+            </label>
+
+            <div class="settings-grid mt-md">
+              <div class="input-group">
+                <label for="setHotfolderInbox">Folder Inbox (Tempat Masuk Scan)</label>
+                <input id="setHotfolderInbox" type="text" placeholder="D:\Aplikasi ngoding\OCR Onpremise\storage\hotfolder\inbox" />
+              </div>
+              <div class="input-group">
+                <label for="setHotfolderOutput">Folder Output (Hasil JSON / XLSX / Searchable PDF)</label>
+                <input id="setHotfolderOutput" type="text" placeholder="D:\Aplikasi ngoding\OCR Onpremise\storage\hotfolder\output" />
+              </div>
+              <div class="input-group">
+                <label for="setHotfolderPoll">Interval Scan (Detik)</label>
+                <input id="setHotfolderPoll" type="number" min="5" max="3600" value="15" />
+              </div>
+              <div class="input-group">
+                <label for="setHotfolderFormats">Format Output Otomatis (pisahkan koma)</label>
+                <input id="setHotfolderFormats" type="text" value="json,xlsx,pdf" placeholder="json,xlsx,pdf" />
+              </div>
+            </div>
+
+            <div id="hfResultBox" class="alert-success hidden"></div>
+
+            <div class="mt-lg" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+              <button id="scanHotfolderNowBtn" type="button" class="btn btn-outline">⚡ Scan Inbox Sekarang</button>
+              <button id="saveHotfolderBtn" type="button" class="btn btn-primary">💾 Simpan Pengaturan Hot Folder</button>
+            </div>
+          </div>
+
+          <!-- Smart Invoice & Local Offline LLM Fallback Panel -->
+          <div class="panel mt-lg">
+            <div class="toolbar" style="margin-bottom:10px;">
+              <div>
+                <h2 class="panel-title">Pipeline Ekstraksi Cerdas &amp; Local Offline LLM Fallback</h2>
+                <p class="subtitle">
+                  Pipeline 3 lapis (100% On-Premise): <strong>1) Template Layout</strong> → <strong>2) Smart Spatial 2D + Validasi Matematika Invoice (Aktif)</strong> → <strong>3) Local LLM Offline</strong> (Ollama / llama.cpp di localhost/LAN).
+                </p>
+              </div>
+              <span class="status-pill status-ready">Air-Gapped • Hanya Host Lokal/LAN</span>
+            </div>
+
+            <label class="perm-check mt-sm">
+              <input id="setLlmEnabled" type="checkbox" />
+              <span><strong>Aktifkan Local Offline LLM Fallback</strong> — otomatis mengisi field metadata yang masih kosong pada invoice/dokumen dengan layout tidak standar</span>
+            </label>
+
+            <div class="settings-grid mt-md">
+              <div class="input-group">
+                <label for="setLlmEndpoint">Endpoint Server LLM Lokal (Ollama / llama.cpp)</label>
+                <input id="setLlmEndpoint" type="url" value="http://127.0.0.1:11434" placeholder="http://127.0.0.1:11434 atau http://192.168.x.x:11434" />
+                <span class="muted" style="font-size:11.5px;">URL publik/cloud otomatis ditolak demi keamanan 100% offline.</span>
+              </div>
+              <div class="input-group">
+                <label for="setLlmModel">Nama Model Offline</label>
+                <input id="setLlmModel" type="text" value="qwen2.5:3b" placeholder="Contoh: qwen2.5:3b, qwen2.5:7b, llama3.2:3b" />
+                <span class="muted" style="font-size:11.5px;">Rekomendasi CPU 8–16 GB RAM: <code>qwen2.5:3b</code> (ringan &amp; paham Bahasa Indonesia).</span>
+              </div>
+              <div class="input-group">
+                <label for="setLlmTrigger">Mode Trigger Ekstraksi LLM</label>
+                <select id="setLlmTrigger" class="input-select" style="width:100%;">
+                  <option value="fallback">Smart Fallback — Hanya jika field wajib kosong / selisih total (Disarankan)</option>
+                  <option value="always">Selalu Jalankan — Untuk semua dokumen bermetadata</option>
+                </select>
+              </div>
+              <div class="input-group">
+                <label for="setLlmTimeout">Batas Waktu Respon (Detik)</label>
+                <input id="setLlmTimeout" type="number" min="5" max="120" value="25" />
+                <span class="muted" style="font-size:11.5px;">Rentang 5–120 detik untuk inferensi CPU lokal.</span>
+              </div>
+            </div>
+
+            <div id="llmTestResultBox" class="alert-success hidden"></div>
+
+            <div class="mt-md" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+              <button id="testLlmConnBtn" type="button" class="btn btn-outline">🔍 Test Koneksi Local LLM</button>
+              <button id="saveLlmBtn" type="button" class="btn btn-primary">💾 Simpan Pengaturan Local LLM</button>
+            </div>
+          </div>
+
+          <!-- Backup & Restore Config Bundle Panel -->
+          <div class="panel mt-lg">
+            <div class="toolbar" style="margin-bottom:8px;">
+              <div>
+                <h2 class="panel-title">Backup &amp; Restore Konfigurasi CMS (Air-Gapped Friendly)</h2>
+                <p class="subtitle">Export atau import seluruh <strong>Class &amp; Metadata, Template Layout, Aturan Learning, Kamus Lokal, dan Pengaturan Sistem</strong> dalam 1 file JSON.</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <button id="exportConfigBtn" type="button" class="btn btn-primary">⬇️ Export Backup (.JSON)</button>
+                <label class="btn btn-outline" style="cursor:pointer;">
+                  ⬆️ Import Backup (.JSON)
+                  <input id="importConfigInput" type="file" accept=".json" hidden />
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 8. ANTREAN VERIFIKASI ==================== -->
+        <section id="sec-verification" class="cms-section hidden">
+          <div class="panel">
+            <div class="toolbar">
+              <div>
+                <h2 class="panel-title">Antrean Verifikasi Dokumen (Human-in-the-Loop)</h2>
+                <p class="subtitle">Dokumen dengan akurasi di bawah batas Class atau field wajib kosong otomatis masuk ke antrean ini. Menyetujui dokumen akan memicu webhook <code>document.verified</code>.</p>
+              </div>
+              <div class="toolbar-controls">
+                <select id="verifyStatusFilter" class="input-select">
+                  <option value="needs_review">Perlu Verifikasi</option>
+                  <option value="approved">Disetujui</option>
+                  <option value="rejected">Ditolak</option>
+                  <option value="all">Semua</option>
+                </select>
+                <button id="refreshVerifyBtn" class="btn btn-primary btn-sm">Refresh</button>
+                <button id="bulkExportVerifyBtn" class="btn btn-success btn-sm hidden">📊 Export Rekap Excel (0)</button>
+                <button id="bulkDeleteVerifyBtn" class="btn btn-danger btn-sm hidden">🗑️ Hapus Terpilih (0)</button>
+              </div>
+            </div>
+            <div class="table-wrap mt-md">
+              <table class="data-table">
+                <thead>
+                  <tr><th style="width:36px;text-align:center;"><input type="checkbox" id="verifySelectAll" title="Pilih Semua" /></th><th>Waktu</th><th>Nama File</th><th>Class</th><th>Akurasi</th><th>Status</th><th>Temuan Validasi</th><th>Aksi</th></tr>
+                </thead>
+                <tbody id="verifyTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 9. CLASS & METADATA DOKUMEN ==================== -->
+        <section id="sec-classes" class="cms-section hidden">
+          <div class="meta-studio-layout">
+            <!-- Left Panel: Master Class List -->
+            <div class="panel meta-class-sidebar">
+              <div class="meta-panel-head">
+                <div>
+                  <h2 class="panel-title" style="margin:0;">Class Dokumen</h2>
+                  <p class="muted" style="font-size:12px;margin-top:2px;">Klik class untuk mengatur skema metadata</p>
+                </div>
+                <button id="resetClassFormBtn" type="button" class="btn btn-primary btn-sm">+ Class Baru</button>
+              </div>
+              <div id="classesCardList" class="meta-class-list"></div>
+            </div>
+
+            <!-- Right Panel: Class & Metadata Schema Editor -->
+            <div class="panel meta-editor-panel">
+              <div class="meta-editor-header">
+                <div class="meta-editor-title-wrap">
+                  <div id="classFormIconPreview" class="meta-hero-icon">📄</div>
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <h2 id="classFormHeading" class="panel-title" style="margin:0;">Buat Class Dokumen Baru</h2>
+                      <span id="classTypeBadge" class="meta-chip-neutral">Class Baru</span>
+                    </div>
+                    <p id="classFormSub" class="muted" style="font-size:12.5px;margin-top:2px;">
+                      Atur profil dokumen, kata kunci auto-deteksi, retensi khusus, dan daftar field metadata.
+                    </p>
+                  </div>
+                </div>
+                <div class="meta-editor-actions">
+                  <button id="cancelClassEditBtn" type="button" class="btn btn-outline btn-sm">Reset Form</button>
+                  <button id="saveClassBtnTop" type="button" class="btn btn-primary btn-sm">💾 Simpan</button>
+                </div>
+              </div>
+
+              <!-- Block 1: Informasi Dasar & Aturan -->
+              <div class="meta-section-box">
+                <div class="meta-section-title">1. Informasi Class &amp; Aturan Otomatis</div>
+                <div class="meta-form-grid-3">
+                  <div class="meta-field">
+                    <label for="clsName">Nama Tampilan <span class="req-star">*</span></label>
+                    <input id="clsName" type="text" class="meta-input" placeholder="Misal: Purchase Order (PO)" />
+                  </div>
+                  <div class="meta-field">
+                    <label for="clsCode">Kode Class (unik) <span class="req-star">*</span></label>
+                    <input id="clsCode" type="text" class="meta-input meta-mono" placeholder="misal: npwp, po, stnk" />
+                  </div>
+                  <div class="meta-field">
+                    <label for="clsIcon">Ikon Emoji</label>
+                    <div class="meta-icon-picker-row">
+                      <input id="clsIcon" type="text" class="meta-input meta-icon-input" value="📄" maxlength="4" />
+                      <div id="clsEmojiQuick" class="meta-emoji-strip" title="Pilih ikon cepat">
+                        <button type="button" data-emoji="📄">📄</button>
+                        <button type="button" data-emoji="🪪">🪪</button>
+                        <button type="button" data-emoji="🧾">🧾</button>
+                        <button type="button" data-emoji="🏛️">🏛️</button>
+                        <button type="button" data-emoji="🚚">🚚</button>
+                        <button type="button" data-emoji="📦">📦</button>
+                        <button type="button" data-emoji="📋">📋</button>
+                        <button type="button" data-emoji="💼">💼</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="meta-form-grid-3 mt-sm">
+                  <div class="meta-field">
+                    <label for="clsDesc">Deskripsi Singkat</label>
+                    <input id="clsDesc" type="text" class="meta-input" placeholder="Penjelasan singkat jenis dokumen ini" />
+                  </div>
+                  <div class="meta-field">
+                    <label for="clsMinConf">Ambang Verifikasi (%)</label>
+                    <div class="meta-input-unit">
+                      <input id="clsMinConf" type="number" class="meta-input" min="10" max="100" value="85" />
+                      <span class="unit-tag">% min</span>
+                    </div>
+                  </div>
+                  <div class="meta-field">
+                    <label for="clsRetDays">Retensi Khusus Class</label>
+                    <div class="meta-input-unit">
+                      <input id="clsRetDays" type="number" class="meta-input" min="0" max="3650" placeholder="Ikuti Global" />
+                      <span class="unit-tag">hari</span>
+                    </div>
+                    <span class="meta-hint">Kosong = ikut global • 0 = simpan selamanya</span>
+                  </div>
+                </div>
+
+                <div class="meta-field mt-sm">
+                  <label for="clsKeywords">Kata Kunci Auto-Klasifikasi <span class="muted-inline">(pisahkan dengan koma — dipakai saat mode Auto-Deteksi)</span></label>
+                  <input id="clsKeywords" type="text" class="meta-input" placeholder="Contoh: DIREKTORAT JENDERAL PAJAK, NPWP, KPP PRATAMA" />
+                  <div id="clsKeywordsPreview" class="meta-kw-preview"></div>
+                </div>
+              </div>
+
+              <!-- Block 2: Skema Field Metadata -->
+              <div class="meta-section-box mt-md">
+                <div class="meta-fields-header">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span class="meta-section-title" style="margin:0;">2. Skema Field Metadata</span>
+                      <span id="classFieldsCountBadge" class="meta-count-pill">0 Field</span>
+                    </div>
+                    <p class="muted" style="font-size:12px;margin-top:2px;">
+                      Tentukan kolom data yang wajib/opsional diekstrak dari dokumen ini. Urutan field dapat digeser.
+                    </p>
+                  </div>
+                  <button id="addClassFieldRowBtn" type="button" class="btn btn-primary btn-sm">+ Tambah Field</button>
+                </div>
+
+                <div id="classFieldsContainer" class="meta-schema-list"></div>
+              </div>
+
+              <!-- Footer Summary & Save -->
+              <div class="meta-editor-footer">
+                <span id="classFieldsSummary" class="muted" style="font-size:12.5px;">0 field metadata</span>
+                <button id="saveClassBtn" type="button" class="btn btn-primary">💾 Simpan Class &amp; Metadata</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 10. KAMUS & DATASET LOKAL ==================== -->
+        <section id="sec-vocabulary" class="cms-section hidden">
+          <div class="panel">
+            <h2 class="panel-title">Kamus &amp; Dataset Lokal (Word-Splitter &amp; Normalisasi)</h2>
+            <p class="subtitle">Tambahkan nama vendor, nama produk, kota/kecamatan, atau nama karyawan agar sistem otomatis memisahkan kata menempel (contoh: <code>AMBARLESTARI → AMBAR LESTARI</code>).</p>
+
+            <div class="learning-add-grid mt-md" style="grid-template-columns:1fr 180px 160px;">
+              <input id="vocabWordsInput" type="text" placeholder="Masukkan 1 atau banyak kata (pisahkan koma, misal: NGADILUWIH, TAMALANREA, CEMARA)" />
+              <select id="vocabCategorySelect" class="input-select">
+                <option value="vendor">Kategori: Vendor</option>
+                <option value="name">Kategori: Nama Orang</option>
+                <option value="location">Kategori: Wilayah</option>
+                <option value="product">Kategori: Produk</option>
+                <option value="general">Kategori: Umum</option>
+              </select>
+              <button id="addVocabBtn" class="btn btn-primary btn-sm">+ Tambah ke Kamus</button>
+            </div>
+
+            <div class="table-wrap mt-lg">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Kata (UPPERCASE)</th><th>Kategori</th><th>Ditambahkan Oleh</th><th>Waktu</th><th>Aksi</th></tr>
+                </thead>
+                <tbody id="vocabTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 11. MONITOR BATCH ==================== -->
+        <section id="sec-batches" class="cms-section hidden">
+          <div class="panel">
+            <div class="toolbar">
+              <div>
+                <h2 class="panel-title">Monitor Batch Upload</h2>
+                <p class="subtitle">Riwayat seluruh antrean batch upload beserta tombol download ulang Excel / JSON gabungan.</p>
+              </div>
+              <button id="refreshBatchesBtn" class="btn btn-outline btn-sm">Refresh</button>
+            </div>
+            <div class="table-wrap mt-md">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Waktu</th><th>Nama Batch</th><th>Jenis</th><th>Selesai / Total</th><th>Gagal</th><th>Status</th><th>User</th><th>Export Gabungan</th></tr>
+                </thead>
+                <tbody id="batchesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 12. WEBHOOKS ==================== -->
+        <section id="sec-webhooks" class="cms-section hidden">
+          <div class="panel">
+            <h2 class="panel-title">Webhooks &amp; Integrasi Otomatis (ERP / Laravel / Odoo / n8n)</h2>
+            <p class="subtitle">Kirim JSON hasil OCR secara otomatis ke sistem eksternal saat dokumen selesai diproses (<code>ocr.completed</code>) atau selesai diverifikasi Admin (<code>document.verified</code>).</p>
+
+            <div class="cms-form-card mt-md">
+              <div class="settings-grid">
+                <div class="input-group">
+                  <label for="whName">Nama Integrasi</label>
+                  <input id="whName" type="text" placeholder="Contoh: ERP Odoo Finance / n8n Invoice" />
+                </div>
+                <div class="input-group">
+                  <label for="whUrl">Target URL (POST JSON)</label>
+                  <input id="whUrl" type="url" placeholder="http://192.168.1.50:5678/webhook/ocr" />
+                </div>
+                <div class="input-group">
+                  <label for="whSecret">Secret Header (X-Webhook-Secret, opsional)</label>
+                  <input id="whSecret" type="text" placeholder="Token rahasia verifikasi" />
+                </div>
+                <div class="input-group">
+                  <label for="whDocTypes">Filter Class Dokumen (pisahkan koma, kosong = semua)</label>
+                  <input id="whDocTypes" type="text" placeholder="Contoh: invoice, ktp (kosong = semua)" />
+                </div>
+              </div>
+              <div style="display:flex;gap:14px;align-items:center;margin-top:12px;flex-wrap:wrap;">
+                <label class="check-item"><input id="whEvCompleted" type="checkbox" checked /><span>Event: <code>ocr.completed</code></span></label>
+                <label class="check-item"><input id="whEvVerified" type="checkbox" checked /><span>Event: <code>document.verified</code></span></label>
+                <button id="createWebhookBtn" class="btn btn-primary btn-sm" style="margin-left:auto;">+ Tambah Webhook</button>
+              </div>
+            </div>
+
+            <div class="table-wrap mt-lg">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Nama</th><th>Target URL</th><th>Event</th><th>Filter Class</th><th>Status</th><th>Pengiriman Terakhir</th><th>Aksi</th></tr>
+                </thead>
+                <tbody id="webhooksTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 12. WORKFLOW BUILDER DINAMIS ==================== -->
+        <section id="sec-workflows" class="cms-section hidden">
+          <!-- Top Quick-Start Preset & Simulator Bar -->
+          <div class="panel" style="padding:12px 16px;margin-bottom:14px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:12px;font-weight:700;color:#475569;">⚡ Mulai Cepat dari Template:</span>
+                <button type="button" class="btn btn-outline btn-sm wf-preset-btn" data-wf-preset="finance">🧾 Finance (Invoice/Pajak)</button>
+                <button type="button" class="btn btn-outline btn-sm wf-preset-btn" data-wf-preset="identity">🪪 Identitas (KTP/KK/NPWP)</button>
+                <button type="button" class="btn btn-outline btn-sm wf-preset-btn" data-wf-preset="legal">📜 Legal (Approval Bertingkat)</button>
+                <button type="button" class="btn btn-outline btn-sm wf-preset-btn" data-wf-preset="fast">⚡ Cepat (Tanpa Kunci Export)</button>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span style="font-size:12px;font-weight:700;color:#475569;">🧪 Uji Class:</span>
+                <select id="wfSimClassSelect" class="input-select" style="padding:5px 8px;font-size:12px;min-width:140px;"></select>
+                <button id="wfRunSimBtn" type="button" class="btn btn-secondary btn-sm">Cek Alur</button>
+              </div>
+            </div>
+            <div id="wfSimResultBox" class="hidden" style="margin-top:10px;padding:9px 12px;border-radius:9px;background:#eef2ff;border:1px solid #c7d2fe;color:#312e81;font-size:12.5px;"></div>
+          </div>
+
+          <div class="meta-studio-layout">
+            <!-- Left: Master Workflow List -->
+            <div class="panel meta-class-sidebar">
+              <div class="meta-panel-head">
+                <div>
+                  <h2 class="panel-title" style="margin:0;">🔀 Daftar Workflow</h2>
+                  <p class="subtitle" style="margin:2px 0 0 0;">Pilih workflow untuk diedit atau buat baru.</p>
+                </div>
+                <button id="newWorkflowBtn" type="button" class="btn btn-primary btn-sm">+ Baru</button>
+              </div>
+              <div id="workflowsCardList" class="meta-class-list mt-md"></div>
+            </div>
+
+            <!-- Right: Visual Dynamic Workflow Studio -->
+            <div class="panel" style="flex:1;">
+              <div class="toolbar" style="margin-bottom:12px;">
+                <div>
+                  <h2 id="wfEditorHeading" class="panel-title" style="margin:0;">Editor Workflow Dinamis</h2>
+                  <p class="subtitle" style="margin:2px 0 0 0;">Semua pengaturan visual — cukup klik chip Class, susun tahap, pilih format &amp; kolom export.</p>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button id="duplicateWorkflowBtn" type="button" class="btn btn-outline btn-sm hidden">⧉ Duplikat</button>
+                  <button id="deleteWorkflowBtn" type="button" class="btn btn-danger btn-sm hidden">🗑️ Hapus</button>
+                  <button id="saveWorkflowBtn" type="button" class="btn btn-primary btn-sm">💾 Simpan Workflow</button>
+                </div>
+              </div>
+
+              <!-- Live Visual Flow Diagram -->
+              <div style="padding:12px 14px;border-radius:12px;background:linear-gradient(135deg,#f8fafc,#eef2ff);border:1px solid #c7d2fe;margin-bottom:16px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <span style="font-size:11.5px;font-weight:800;color:#4338ca;text-transform:uppercase;letter-spacing:0.03em;">👀 Live Preview Alur di Portal User</span>
+                  <div id="wfSummaryBadges" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+                </div>
+                <div id="wfFlowPreview" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"></div>
+              </div>
+
+              <!-- Section 1: Identitas & Target Class Picker -->
+              <div style="padding:14px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;margin-bottom:14px;">
+                <div style="font-size:13px;font-weight:800;color:#0f172a;margin-bottom:10px;">1️⃣ Identitas &amp; Target Jenis Dokumen</div>
+                <div class="settings-grid">
+                  <div class="input-group">
+                    <label for="wfName">Nama Workflow</label>
+                    <input id="wfName" type="text" placeholder="Contoh: Alur Finance Invoice &amp; Faktur Pajak" />
+                  </div>
+                  <div class="input-group">
+                    <label for="wfDesc">Deskripsi Singkat</label>
+                    <input id="wfDesc" type="text" placeholder="Jelaskan kapan workflow ini digunakan..." />
+                  </div>
+                  <div class="input-group">
+                    <label for="wfPriority">Prioritas (makin tinggi menang saat bentrok)</label>
+                    <input id="wfPriority" type="number" min="1" max="999" value="20" />
+                  </div>
+                  <div class="input-group">
+                    <label for="wfAutoApprovePct">Auto-Approve jika Akurasi ≥ (%)</label>
+                    <input id="wfAutoApprovePct" type="number" min="0" max="100" value="90" />
+                  </div>
+                </div>
+
+                <div class="input-group mt-md">
+                  <label>Pilih Target Class Dokumen (Klik untuk memilih / membatalkan)</label>
+                  <div id="wfClassChipsPicker" style="display:flex;gap:6px;flex-wrap:wrap;padding:8px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;max-height:135px;overflow-y:auto;"></div>
+                  <input id="wfDocTypes" type="hidden" value="*" />
+                </div>
+              </div>
+
+              <!-- Section 2: Tahapan Alur Kerja (Steps) -->
+              <div style="padding:14px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;margin-bottom:14px;">
+                <div class="toolbar" style="margin-bottom:10px;">
+                  <div>
+                    <div style="font-size:13px;font-weight:800;color:#0f172a;">2️⃣ Tahapan Alur Kerja (Dinamis)</div>
+                    <p class="subtitle" style="margin:2px 0 0 0;">Tambah, ubah nama, pilih peran (Operator/Admin), atau geser urutan ↑ / ↓.</p>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-outline btn-sm wf-quick-step" data-st-type="validate" data-st-label="Validasi Data">+ 🔍 Validasi</button>
+                    <button type="button" class="btn btn-outline btn-sm wf-quick-step" data-st-type="approval" data-st-label="Approval Admin">+ ✅ Approval</button>
+                    <button id="addWfStepBtn" type="button" class="btn btn-primary btn-sm">+ ⚙️ Tahap Kustom</button>
+                  </div>
+                </div>
+                <div id="wfStepsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
+              </div>
+
+              <!-- Section 3: Aturan Validasi & Approval -->
+              <div style="padding:14px;border-radius:12px;border:1px solid #e2e8f0;background:#fff;margin-bottom:14px;">
+                <div style="font-size:13px;font-weight:800;color:#0f172a;margin-bottom:10px;">3️⃣ Aturan Validasi, Approval &amp; Penguncian</div>
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;">
+                  <label class="perm-check"><input id="wfActive" type="checkbox" checked /><span><strong>✅ Aktifkan Workflow ini</strong><br/><span class="muted" style="font-size:11px;">Langsung berlaku di Portal User.</span></span></label>
+                  <label class="perm-check"><input id="wfReqVal" type="checkbox" checked /><span><strong>🔍 Wajib Lolos Validasi</strong><br/><span class="muted" style="font-size:11px;">Cek field wajib, format &amp; matematika.</span></span></label>
+                  <label class="perm-check"><input id="wfReqAdmin" type="checkbox" /><span><strong>🛡️ Wajib Approval Admin</strong><br/><span class="muted" style="font-size:11px;">Operator harus ajukan ke Antrean Admin.</span></span></label>
+                  <label class="perm-check"><input id="wfLockExport" type="checkbox" checked /><span><strong>🔒 Kunci Export Sampai Selesai</strong><br/><span class="muted" style="font-size:11px;">Cegah unduh data yang belum valid.</span></span></label>
+                </div>
+              </div>
+
+              <!-- Section 4: Dynamic Export Builder -->
+              <div style="padding:14px;border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;">
+                <div style="font-size:13px;font-weight:800;color:#0f172a;margin-bottom:10px;">4️⃣ Konfigurasi Export Dinamis (Format, Nama File &amp; Kolom)</div>
+
+                <div style="margin-bottom:12px;">
+                  <label style="font-size:12px;font-weight:700;color:#334155;display:block;margin-bottom:6px;">Format Export yang Ditampilkan ke User:</label>
+                  <div id="wfExpFormats" style="display:flex;gap:10px;flex-wrap:wrap;">
+                    <label class="perm-check" style="padding:6px 10px;"><input type="checkbox" value="txt" checked /><span>📄 .TXT</span></label>
+                    <label class="perm-check" style="padding:6px 10px;"><input type="checkbox" value="csv" checked /><span>🧾 .CSV (ERP)</span></label>
+                    <label class="perm-check" style="padding:6px 10px;"><input type="checkbox" value="json" checked /><span>🧩 .JSON</span></label>
+                    <label class="perm-check" style="padding:6px 10px;"><input type="checkbox" value="xlsx" checked /><span>📊 .XLSX (Excel)</span></label>
+                    <label class="perm-check" style="padding:6px 10px;"><input type="checkbox" value="pdf" checked /><span>📑 .PDF (Searchable)</span></label>
+                  </div>
+                </div>
+
+                <div class="settings-grid">
+                  <div class="input-group">
+                    <label for="wfExpPattern">Pola Nama File Export Dinamis (opsional)</label>
+                    <input id="wfExpPattern" type="text" placeholder="Contoh: {doc_type}_{invoice_number}_{date}" />
+                    <div id="wfTokenPills" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;"></div>
+                    <div id="wfFilenamePreview" style="margin-top:6px;font-size:11.5px;font-weight:600;color:#0f766e;"></div>
+                  </div>
+                  <div class="input-group">
+                    <label for="wfExpFields">Filter &amp; Urutan Kolom Export (kosong = semua field)</label>
+                    <input id="wfExpFields" type="text" placeholder="Klik chip field di bawah atau ketik dipisah koma..." />
+                    <div id="wfFieldChipsPicker" style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;max-height:92px;overflow-y:auto;"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 6. API KEYS ==================== -->
+        <section id="sec-apikeys" class="cms-section hidden">
+          <div class="panel">
+            <h2 class="panel-title">Manajemen API Key (Integrasi Sistem Internal)</h2>
+            <p class="subtitle">Gunakan header <code>X-API-Key</code> saat memanggil <code>POST /api/ocr</code> dari Laravel, Node.js, Python, ERP, atau n8n.</p>
+            <div class="apikey-form mt-md">
+              <input id="newKeyName" type="text" placeholder="Nama sistem/aplikasi (misal: ERP-Finance)" />
+              <button id="createKeyBtn" class="btn btn-primary">Buat API Key Baru</button>
+            </div>
+            <div id="newKeyAlert" class="alert-success mt-md hidden"></div>
+            <div class="table-wrap mt-lg">
+              <table class="data-table">
+                <thead>
+                  <tr><th>ID</th><th>Nama</th><th>Prefix</th><th>Status</th><th>Terakhir Dipakai</th><th>Dibuat</th><th>Aksi</th></tr>
+                </thead>
+                <tbody id="apiKeysTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== 7. AUDIT LOG ==================== -->
+        <section id="sec-audit" class="cms-section hidden">
+          <div class="panel">
+            <div class="toolbar">
+              <div>
+                <h2 class="panel-title">Audit Log Aktivitas On-Premise</h2>
+                <p class="subtitle">Catatan lengkap login, OCR, koreksi manual, approval learning, manajemen user &amp; API Key.</p>
+              </div>
+              <button id="refreshAuditBtn" class="btn btn-outline btn-sm">Refresh</button>
+            </div>
+            <div class="table-wrap mt-md">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Waktu</th><th>Aktor</th><th>Metode</th><th>Aksi</th><th>Resource</th><th>IP</th><th>Detail</th></tr>
+                </thead>
+                <tbody id="auditTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- History Edit Modal (with Document Preview!) -->
+  <div id="editModal" class="modal hidden">
+    <div class="modal-card" style="max-width:1240px;">
+      <div class="modal-header">
+        <div>
+          <h3 id="editModalTitle">Edit Dokumen</h3>
+          <p id="editModalMeta" class="subtitle"></p>
+        </div>
+        <button id="closeEditModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="edit-modal-grid">
+          <div class="preview-box">
+            <div class="subbar"><span>Preview Dokumen</span></div>
+            <div class="canvas-wrapper" style="min-height:360px;max-height:480px;background:#334155;">
+              <img id="editModalPreviewImg" class="learn-prev-img hidden" alt="Preview dokumen" />
+              <p id="editModalNoImg" class="muted" style="color:#cbd5e1;padding:20px;">Preview gambar belum tersimpan.</p>
+            </div>
+          </div>
+          <div>
+            <label class="field-label">Teks Lengkap (Koreksi Manual)</label>
+            <textarea id="editFullText" class="edit-textarea"></textarea>
+          </div>
+          <div>
+            <label class="field-label">Data Terstruktur (JSON)</label>
+            <textarea id="editStructuredJson" class="edit-textarea"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <div class="export-actions">
+          <button id="modalExpTxt" class="btn btn-outline btn-sm">.TXT</button>
+          <button id="modalExpJson" class="btn btn-outline btn-sm">.JSON</button>
+          <button id="modalExpXlsx" class="btn btn-outline btn-sm">.XLSX</button>
+          <button id="modalExpPdf" class="btn btn-primary btn-sm" title="Export Searchable PDF (bisa Ctrl+F &amp; copy teks)">📄 .PDF</button>
+        </div>
+        <button id="saveModalBtn" class="btn btn-primary">Simpan Perubahan ke PostgreSQL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Learning Rule Preview Modal -->
+  <div id="learningPreviewModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="learnPrevTitle">Preview Aturan Learning</h3>
+          <p id="learnPrevMeta" class="subtitle"></p>
+        </div>
+        <button id="closeLearnPrevModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="edit-grid">
+          <div class="preview-box">
+            <div class="subbar"><span>Preview Dokumen Asal</span></div>
+            <div class="canvas-wrapper" style="min-height:320px;max-height:460px;background:#334155;">
+              <img id="learnPrevImg" class="learn-prev-img hidden" alt="Preview dokumen asal" />
+              <p id="learnPrevNoImg" class="muted" style="color:#cbd5e1;padding:24px;text-align:center;">Preview gambar belum tersimpan untuk dokumen ini.</p>
+            </div>
+          </div>
+          <div>
+            <div class="diff-card">
+              <div class="diff-row diff-old">
+                <span class="diff-label">TEKS ASAL (RAW OCR)</span>
+                <div id="learnPrevRaw" class="diff-val"></div>
+              </div>
+              <div class="diff-arrow">↓</div>
+              <div class="diff-row diff-new">
+                <span class="diff-label">KOREKSI BENAR (TARGET LEARNING)</span>
+                <div id="learnPrevCorr" class="diff-val"></div>
+              </div>
+            </div>
+            <label class="field-label mt-md">Konteks Teks Dokumen Asal</label>
+            <pre id="learnPrevContext" class="json-preview" style="max-height:220px;background:#f8fafc;color:#0f172a;border:1px solid var(--border);"></pre>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span id="learnPrevStatusBadge" class="badge"></span>
+        <div style="display:flex;gap:8px;">
+          <button id="learnPrevRejectBtn" class="btn btn-outline btn-sm">Tolak</button>
+          <button id="learnPrevApproveBtn" class="btn btn-success btn-sm">Setujui Aturan Ini</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- User Permission Modal -->
+  <div id="permModal" class="modal hidden">
+    <div class="modal-card" style="max-width:740px;">
+      <div class="modal-header">
+        <div>
+          <h3 id="permModalTitle">Atur Permission User</h3>
+          <p id="permModalMeta" class="subtitle"></p>
+        </div>
+        <button id="closePermModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
+          <label style="font-size:13px;font-weight:600;">Role:</label>
+          <select id="permRoleSelect" class="input-select" style="width:190px;">
+            <option value="operator">Operator (/user)</option>
+            <option value="admin">Administrator (/admin)</option>
+          </select>
+          <button type="button" id="presetOperatorBtn" class="btn btn-outline btn-sm">Preset Operator</button>
+          <button type="button" id="presetAdminBtn" class="btn btn-outline btn-sm">Preset Admin Penuh</button>
+        </div>
+
+        <h4 class="sub-section-title">Izin Portal User (Operasional OCR)</h4>
+        <div class="perm-grid">
+          <label class="perm-check"><input type="checkbox" data-perm="can_ocr_single" /><span>Proses OCR Single File</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_ocr_batch" /><span>Proses Batch Upload Banyak File</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_edit_result" /><span>Edit Teks, Tambah Metadata &amp; Simpan Koreksi</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_export" /><span>Export Hasil (.TXT / .JSON / .XLSX)</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_use_hybrid" /><span>Gunakan Engine Hybrid (Paddle + Tesseract)</span></label>
+        </div>
+
+        <h4 class="sub-section-title mt-md">Izin Admin CMS</h4>
+        <div class="perm-grid">
+          <label class="perm-check"><input type="checkbox" data-perm="can_view_history" /><span>Akses Riwayat &amp; Edit</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_approve_learning" /><span>Setujui / Tolak Learning Center</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_manage_templates" /><span>Kelola Template Layout</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_manage_users" /><span>Kelola User &amp; Permission</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_manage_settings" /><span>Ubah Pengaturan Sistem (Size File, PDF)</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_manage_api_keys" /><span>Kelola API Keys</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_view_audit" /><span>Lihat Audit Log</span></label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span class="muted" style="font-size:12px;">Perubahan permission berlaku langsung untuk user tersebut.</span>
+        <button id="savePermBtn" class="btn btn-primary">Simpan Permission</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="globalToast" class="global-toast hidden"></div>
+  <script src="/static/admin.js?v=20261214i"></script>
+</body>
+</html>

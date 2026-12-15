@@ -1,0 +1,2401 @@
+{
+  "generated_at": "2026-12-11 11:32:32",
+  "database": "OCR_Onpremises_db",
+  "total_classes": 23,
+  "classes": [
+    {
+      "code": "general",
+      "name": "Umum / PDF",
+      "description": "Dokumen scan teks umum & PDF multi-halaman",
+      "retention_days": null,
+      "min_confidence": 0.8,
+      "auto_keywords": [],
+      "metadata_schema": [],
+      "example_json": {
+        "document_type": "general",
+        "full_text": "Contoh teks hasil ekstraksi OCR dokumen umum / tulisan tangan...",
+        "entities": {
+          "dates": [
+            "15-05-2026"
+          ],
+          "amounts": [
+            "Rp 1.500.000"
+          ],
+          "emails": [
+            "admin@perusahaan.co.id"
+          ]
+        }
+      }
+    },
+    {
+      "code": "ktp",
+      "name": "KTP / e-KTP",
+      "description": "Kartu Tanda Penduduk Elektronik Indonesia (lengkap seluruh field)",
+      "retention_days": 30,
+      "min_confidence": 0.85,
+      "auto_keywords": [
+        "PROVINSI",
+        "NIK",
+        "TEMPAT/TGL LAHIR",
+        "KEWARGANEGARAAN",
+        "BERLAKU HINGGA"
+      ],
+      "metadata_schema": [
+        {
+          "name": "provinsi",
+          "label": "Provinsi",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kabupaten_kota",
+          "label": "Kabupaten / Kota",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "nik",
+          "label": "NIK",
+          "regex": "^\\d{16}$",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "nama",
+          "label": "Nama Lengkap",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "tempat_lahir",
+          "label": "Tempat Lahir",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_lahir",
+          "label": "Tanggal Lahir",
+          "regex": "^\\d{2}[-/]\\d{2}[-/]\\d{4}$",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "tempat_tgl_lahir",
+          "label": "Tempat / Tgl Lahir",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "jenis_kelamin",
+          "label": "Jenis Kelamin",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "gol_darah",
+          "label": "Golongan Darah",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "alamat",
+          "label": "Alamat",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "rt_rw",
+          "label": "RT / RW",
+          "regex": "^\\d{1,3}/\\d{1,3}$",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kel_desa",
+          "label": "Kelurahan / Desa",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kecamatan",
+          "label": "Kecamatan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "agama",
+          "label": "Agama",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "status_perkawinan",
+          "label": "Status Perkawinan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "pekerjaan",
+          "label": "Pekerjaan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kewarganegaraan",
+          "label": "Kewarganegaraan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "berlaku_hingga",
+          "label": "Berlaku Hingga",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_penerbitan",
+          "label": "Tanggal Penerbitan",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        }
+      ],
+      "example_json": {
+        "document_type": "ktp",
+        "class_name": "KTP / e-KTP",
+        "fields": {
+          "provinsi": "DKI JAKARTA",
+          "kabupaten_kota": "JAKARTA UTARA",
+          "nik": "3172021012890003",
+          "nama": "BUDI SANTOSO",
+          "tempat_lahir": "JAKARTA",
+          "tanggal_lahir": "10-12-1989",
+          "tempat_tgl_lahir": "JAKARTA, 10-12-1989",
+          "jenis_kelamin": "LAKI-LAKI",
+          "gol_darah": "O",
+          "alamat": "JL. GAYA MOTOR III NO. 5",
+          "rt_rw": "002/008",
+          "kel_desa": "SUNGAI BAMBU",
+          "kecamatan": "TANJUNG PRIOK",
+          "agama": "ISLAM",
+          "status_perkawinan": "KAWIN",
+          "pekerjaan": "KARYAWAN SWASTA",
+          "kewarganegaraan": "WNI",
+          "berlaku_hingga": "SEUMUR HIDUP",
+          "tanggal_penerbitan": "15-05-2026"
+        }
+      }
+    },
+    {
+      "code": "invoice",
+      "name": "Invoice / Tagihan",
+      "description": "Invoice vendor, tagihan penjualan & struk lengkap (DPP, PPN, PPh, Bank)",
+      "retention_days": 365,
+      "min_confidence": 0.85,
+      "auto_keywords": [
+        "INVOICE",
+        "INVOICE NO",
+        "GRAND TOTAL",
+        "SUBTOTAL",
+        "JATUH TEMPO",
+        "BILL TO",
+        "DUE DATE",
+        "INV NO",
+        "NO INVOICE",
+        "TAGIHAN",
+        "NOMOR NOTA",
+        "PT. PUTRA WIJAYATEKNIK",
+        "PT. PUTRA WIJAYA TEKNIK"
+      ],
+      "metadata_schema": [
+        {
+          "name": "merchant_or_header",
+          "label": "Nama Vendor / Penerbit",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "vendor_address",
+          "label": "Alamat Vendor",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "vendor_npwp",
+          "label": "NPWP Vendor",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "buyer_name",
+          "label": "Nama Pembeli / Kepada",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "buyer_address",
+          "label": "Alamat Pembeli",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "invoice_number",
+          "label": "No. Invoice",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "po_number",
+          "label": "No. PO",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "faktur_pajak_no",
+          "label": "No. Faktur Pajak",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "date",
+          "label": "Tanggal Invoice",
+          "regex": "",
+          "required": true,
+          "field_type": "date"
+        },
+        {
+          "name": "due_date",
+          "label": "Jatuh Tempo",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "payment_terms",
+          "label": "Syarat Pembayaran / Term",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "currency",
+          "label": "Mata Uang",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "subtotal",
+          "label": "Subtotal / DPP",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "discount",
+          "label": "Diskon / Potongan",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "tax",
+          "label": "PPN / Pajak",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "pph",
+          "label": "PPh 23 / Pemotongan",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "materai",
+          "label": "Biaya Materai",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "total",
+          "label": "Grand Total",
+          "regex": "",
+          "required": true,
+          "field_type": "number"
+        },
+        {
+          "name": "terbilang",
+          "label": "Terbilang",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "bank_account",
+          "label": "Rekening Bank Pembayaran",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "invoice",
+        "class_name": "Invoice / Tagihan",
+        "fields": {
+          "merchant_or_header": "PT. HITACHI ASTEMO BEKASI MANUFACTURING",
+          "vendor_address": "JL. Jababeka VI Kav. 28-36, Cikarang, Bekasi 17530",
+          "vendor_npwp": "01.061.190.3-051.000",
+          "buyer_name": "PT. ASTRA DAIHATSU MOTOR",
+          "buyer_address": "JL. GAYA MOTOR III NO. 5 SUNTER II, JAKARTA UTARA",
+          "invoice_number": "CD2022001047",
+          "po_number": "4142242676",
+          "faktur_pajak_no": "010.004-22.73728719",
+          "date": "25-04-2022",
+          "due_date": "10-06-2022",
+          "payment_terms": "30 Days",
+          "currency": "IDR",
+          "subtotal": "80.616.060",
+          "discount": "0",
+          "tax": "8.867.766",
+          "pph": "0",
+          "materai": "10.000",
+          "total": "89.493.826",
+          "terbilang": "Delapan Puluh Sembilan Juta Empat Ratus Sembilan Puluh Tiga Ribu Delapan Ratus Dua Puluh Enam Rupiah",
+          "bank_account": "BANK MANDIRI A/C: 121-00-3773-777-6"
+        },
+        "math_check": {
+          "checked": true,
+          "verified": true,
+          "formula": "Subtotal(80,616,060) - Diskon(0) + PPN(8,867,766) - PPh(0) + Materai(10,000) = 89,493,826"
+        }
+      }
+    },
+    {
+      "code": "table",
+      "name": "Tabel",
+      "description": "Dokumen berbentuk tabel baris & kolom",
+      "retention_days": null,
+      "min_confidence": 0.8,
+      "auto_keywords": [
+        "NO",
+        "JUMLAH",
+        "HARGA",
+        "SATUAN",
+        "TOTAL"
+      ],
+      "metadata_schema": [],
+      "example_json": {
+        "document_type": "table",
+        "headers": [
+          "No",
+          "Nama Barang",
+          "Qty",
+          "Harga Satuan",
+          "Total"
+        ],
+        "rows": [
+          [
+            "1",
+            "PANEL COWL TOP SIDE RH",
+            "120",
+            "9.265",
+            "1.111.800"
+          ],
+          [
+            "2",
+            "BRACKET WIPER MOTOR",
+            "60",
+            "9.135",
+            "548.100"
+          ]
+        ],
+        "column_count": 5,
+        "row_count": 2
+      }
+    },
+    {
+      "code": "handwriting",
+      "name": "Tulisan Tangan",
+      "description": "Catatan atau formulir tulisan tangan",
+      "retention_days": null,
+      "min_confidence": 0.7,
+      "auto_keywords": [],
+      "metadata_schema": [],
+      "example_json": {
+        "document_type": "handwriting",
+        "full_text": "Contoh teks hasil ekstraksi OCR dokumen umum / tulisan tangan...",
+        "entities": {
+          "dates": [
+            "15-05-2026"
+          ],
+          "amounts": [
+            "Rp 1.500.000"
+          ],
+          "emails": [
+            "admin@perusahaan.co.id"
+          ]
+        }
+      }
+    },
+    {
+      "code": "npwp",
+      "name": "NPWP",
+      "description": "Nomor Pokok Wajib Pajak — Direktorat Jenderal Pajak (15 & 16 digit)",
+      "retention_days": 365,
+      "min_confidence": 0.85,
+      "auto_keywords": [
+        "NOMOR POKOK WAJIB PAJAK",
+        "DIREKTORAT JENDERAL PAJAK",
+        "NPWP",
+        "KPP PRATAMA",
+        "TERDAFTAR"
+      ],
+      "metadata_schema": [
+        {
+          "name": "no_npwp",
+          "label": "Nomor NPWP (15 Digit)",
+          "regex": "^\\d{2}\\.\\d{3}\\.\\d{3}\\.\\d-\\d{3}\\.\\d{3}$",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "nik_npwp16",
+          "label": "NIK / NPWP 16 Digit",
+          "regex": "^\\d{16}$",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "nama_wajib_pajak",
+          "label": "Nama Wajib Pajak",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "alamat",
+          "label": "Alamat Wajib Pajak",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kpp",
+          "label": "KPP Terdaftar",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_terdaftar",
+          "label": "Tanggal Terdaftar",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "status_wp",
+          "label": "Jenis / Status WP",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "npwp",
+        "class_name": "NPWP",
+        "fields": {
+          "no_npwp": "01.000.571.8-092.000",
+          "nik_npwp16": "3172021012890003",
+          "nama_wajib_pajak": "PT. ASTRA DAIHATSU MOTOR",
+          "alamat": "JL. GAYA MOTOR III NO. 5",
+          "kpp": "KPP PRATAMA JAKARTA TANJUNG PRIOK",
+          "tanggal_terdaftar": "10-02-2012",
+          "status_wp": "WAJIB PAJAK BADAN"
+        }
+      }
+    },
+    {
+      "code": "surat_jalan",
+      "name": "Surat Jalan / DO",
+      "description": "Delivery Order & Surat Jalan pengiriman barang",
+      "retention_days": 180,
+      "min_confidence": 0.85,
+      "auto_keywords": [
+        "SURAT JALAN",
+        "DELIVERY ORDER",
+        "PENGIRIM",
+        "PENERIMA"
+      ],
+      "metadata_schema": [
+        {
+          "name": "no_surat_jalan",
+          "label": "No. Surat Jalan",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal",
+          "label": "Tanggal",
+          "regex": "",
+          "required": true,
+          "field_type": "date"
+        },
+        {
+          "name": "no_po",
+          "label": "No. PO",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "pengirim",
+          "label": "Pengirim",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "penerima",
+          "label": "Penerima",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "surat_jalan",
+        "class_name": "Surat Jalan / DO",
+        "fields": {
+          "no_surat_jalan": "SJ/2026/04/0091",
+          "tanggal": "13-04-2022",
+          "no_po": "DOC-2026-001",
+          "pengirim": "PT. SYNCRUM LOGISTICS",
+          "penerima": "PRANITI"
+        }
+      }
+    },
+    {
+      "code": "kk",
+      "name": "Kartu Keluarga (KK)",
+      "description": "Kartu Keluarga Dukcapil (Kepala Keluarga, Alamat & Anggota Keluarga)",
+      "retention_days": 30,
+      "min_confidence": 0.85,
+      "auto_keywords": [
+        "KARTU KELUARGA",
+        "NAMA KEPALA KELUARGA",
+        "SUSUNAN KELUARGA",
+        "DESA/KELURAHAN",
+        "KABUPATEN/KOTA"
+      ],
+      "metadata_schema": [
+        {
+          "name": "no_kk",
+          "label": "Nomor KK (16 Digit)",
+          "regex": "^\\d{16}$",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "nama_kepala_keluarga",
+          "label": "Nama Kepala Keluarga",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "alamat",
+          "label": "Alamat",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "rt_rw",
+          "label": "RT / RW",
+          "regex": "^\\d{1,3}/\\d{1,3}$",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kode_pos",
+          "label": "Kode Pos",
+          "regex": "^\\d{5}$",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "desa_kelurahan",
+          "label": "Desa / Kelurahan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kecamatan",
+          "label": "Kecamatan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kabupaten_kota",
+          "label": "Kabupaten / Kota",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "provinsi",
+          "label": "Provinsi",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_dikeluarkan",
+          "label": "Tanggal Dikeluarkan",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "jumlah_anggota",
+          "label": "Jumlah Anggota Keluarga",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "daftar_nik_anggota",
+          "label": "Daftar NIK Anggota",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "daftar_nama_anggota",
+          "label": "Daftar Nama Anggota",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kepala_dinas_dukcapil",
+          "label": "Pejabat / Kadis Dukcapil",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "kk",
+        "class_name": "Kartu Keluarga (KK)",
+        "fields": {
+          "no_kk": "3172071604130001",
+          "nama_kepala_keluarga": "ANDI TANTU",
+          "alamat": "JL. GAYA MOTOR III NO. 5",
+          "rt_rw": "002/008",
+          "kode_pos": "14330",
+          "desa_kelurahan": "SUNGAI BAMBU",
+          "kecamatan": "TANJUNG PRIOK",
+          "kabupaten_kota": "JAKARTA UTARA",
+          "provinsi": "DKI JAKARTA",
+          "tanggal_dikeluarkan": "21-05-2021",
+          "jumlah_anggota": "4",
+          "daftar_nik_anggota": "3172070107720001, 3172074107750002",
+          "daftar_nama_anggota": "ANDI TANTU, DARNA",
+          "kepala_dinas_dukcapil": "Drs. ANDI DARMAWAN"
+        }
+      }
+    },
+    {
+      "code": "paspor",
+      "name": "Paspor",
+      "description": "Paspor Republik Indonesia & Internasional (termasuk MRZ TD3)",
+      "retention_days": 30,
+      "min_confidence": 0.85,
+      "auto_keywords": [
+        "PASPOR",
+        "PASSPORT",
+        "REPUBLIK INDONESIA",
+        "KODE NEGARA",
+        "DATE OF EXPIRY",
+        "IMIGRASI",
+        "P<IDN"
+      ],
+      "metadata_schema": [
+        {
+          "name": "jenis_paspor",
+          "label": "Jenis / Type",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kode_negara",
+          "label": "Kode Negara",
+          "regex": "^[A-Z]{3}$",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "no_paspor",
+          "label": "Nomor Paspor",
+          "regex": "^[A-Z0-9]{6,10}$",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "nama_lengkap",
+          "label": "Nama Lengkap",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "kewarganegaraan",
+          "label": "Kewarganegaraan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_lahir",
+          "label": "Tanggal Lahir",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "tempat_lahir",
+          "label": "Tempat Lahir",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "jenis_kelamin",
+          "label": "Jenis Kelamin",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_pengeluaran",
+          "label": "Tanggal Pengeluaran",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "tanggal_habis_berlaku",
+          "label": "Tanggal Habis Berlaku",
+          "regex": "",
+          "required": true,
+          "field_type": "date"
+        },
+        {
+          "name": "no_reg",
+          "label": "Nomor Registrasi",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kantor_imigrasi",
+          "label": "Kantor yang Mengeluarkan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "mrz_line_1",
+          "label": "MRZ Baris 1",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "mrz_line_2",
+          "label": "MRZ Baris 2",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "paspor",
+        "class_name": "Paspor",
+        "fields": {
+          "jenis_paspor": "P",
+          "kode_negara": "IDN",
+          "no_paspor": "C1234567",
+          "nama_lengkap": "BUDI SANTOSO",
+          "kewarganegaraan": "WNI",
+          "tanggal_lahir": "10-12-1989",
+          "tempat_lahir": "JAKARTA",
+          "jenis_kelamin": "LAKI-LAKI",
+          "tanggal_pengeluaran": "12-01-2022",
+          "tanggal_habis_berlaku": "12-01-2032",
+          "no_reg": "1A11AA1234-ABC",
+          "kantor_imigrasi": "KANIM KELAS I KHUSUS JAKARTA UTARA",
+          "mrz_line_1": "P<IDNSANTOSO<<BUDI<<<<<<<<<<<<<<<<<<<<<<<<<<",
+          "mrz_line_2": "C1234567<4IDN8912101M3201125<<<<<<<<<<<<<<04"
+        }
+      }
+    },
+    {
+      "code": "kwitansi",
+      "name": "Kwitansi",
+      "description": "Kwitansi / Tanda Terima Pembayaran resmi (Nomor, Pembayar, Terbilang, Nominal)",
+      "retention_days": 365,
+      "min_confidence": 0.85,
+      "auto_keywords": [
+        "KWITANSI",
+        "KUITANSI",
+        "TELAH TERIMA DARI",
+        "SUDAH TERIMA DARI",
+        "UANG SEJUMLAH",
+        "UNTUK PEMBAYARAN"
+      ],
+      "metadata_schema": [
+        {
+          "name": "no_kwitansi",
+          "label": "Nomor Kwitansi",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal",
+          "label": "Tanggal Kwitansi",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "kota_tempat",
+          "label": "Kota / Tempat",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "telah_terima_dari",
+          "label": "Telah Terima Dari",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "uang_sejumlah_terbilang",
+          "label": "Uang Sejumlah (Terbilang)",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "nominal",
+          "label": "Nominal / Jumlah",
+          "regex": "",
+          "required": true,
+          "field_type": "number"
+        },
+        {
+          "name": "mata_uang",
+          "label": "Mata Uang",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "untuk_pembayaran",
+          "label": "Untuk Pembayaran",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "penerima",
+          "label": "Nama Penerima",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "metode_pembayaran",
+          "label": "Metode Pembayaran",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "kwitansi",
+        "class_name": "Kwitansi",
+        "fields": {
+          "no_kwitansi": "KWT00002380",
+          "tanggal": "13-04-2022",
+          "kota_tempat": "Jakarta",
+          "telah_terima_dari": "PT. ASTRA DAIHATSU MOTOR",
+          "uang_sejumlah_terbilang": "Sepuluh Juta Lima Ratus Ribu Rupiah",
+          "nominal": "10.500.000",
+          "mata_uang": "IDR",
+          "untuk_pembayaran": "Pelunasan Invoice No. ADM20220581",
+          "penerima": "PRANITI",
+          "metode_pembayaran": "Transfer Bank"
+        }
+      }
+    },
+    {
+      "code": "faktur_pajak",
+      "name": "Faktur Pajak",
+      "description": "Faktur Pajak / e-Faktur DJP (Kode Seri, PKP Penjual, Pembeli, DPP, PPN, PPnBM)",
+      "retention_days": 365,
+      "min_confidence": 0.85,
+      "auto_keywords": [
+        "FAKTUR PAJAK",
+        "KODE DAN NOMOR SERI FAKTUR PAJAK",
+        "PENGUSAHA KENA PAJAK",
+        "PEMBELI BARANG KENA PAJAK",
+        "DASAR PENGENAAN PAJAK"
+      ],
+      "metadata_schema": [
+        {
+          "name": "kode_nomor_seri",
+          "label": "Kode & Nomor Seri Faktur Pajak",
+          "regex": "^\\d{3}\\.\\d{3}-\\d{2}\\.\\d{8}$",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_faktur",
+          "label": "Tanggal Faktur Pajak",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "nama_pkp_penjual",
+          "label": "Nama PKP Penjual",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "alamat_pkp_penjual",
+          "label": "Alamat PKP Penjual",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "npwp_pkp_penjual",
+          "label": "NPWP PKP Penjual",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "nama_pembeli",
+          "label": "Nama Pembeli BKP / Penerima JKP",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "alamat_pembeli",
+          "label": "Alamat Pembeli",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "npwp_pembeli",
+          "label": "NPWP Pembeli",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "harga_jual_penggantian",
+          "label": "Harga Jual / Penggantian",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "dikurangi_potongan_harga",
+          "label": "Dikurangi Potongan Harga",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "dikurangi_uang_muka",
+          "label": "Dikurangi Uang Muka",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "dasar_pengenaan_pajak",
+          "label": "Dasar Pengenaan Pajak (DPP)",
+          "regex": "",
+          "required": true,
+          "field_type": "number"
+        },
+        {
+          "name": "total_ppn",
+          "label": "Total PPN",
+          "regex": "",
+          "required": true,
+          "field_type": "number"
+        },
+        {
+          "name": "total_ppnbm",
+          "label": "Total PPnBM",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "referensi",
+          "label": "Referensi (No. Invoice / PO)",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "penandatangan",
+          "label": "Nama Penandatangan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "faktur_pajak",
+        "class_name": "Faktur Pajak",
+        "fields": {
+          "kode_nomor_seri": "010.001-22.87280211",
+          "tanggal_faktur": "06 Januari 2022",
+          "nama_pkp_penjual": "PT AFIXKOGYO INDONESIA",
+          "alamat_pkp_penjual": "JL. TENJOAYU NO. 47, KAB. SUKABUMI",
+          "npwp_pkp_penjual": "01.451.192.7-052.000",
+          "nama_pembeli": "PT. ASTRA DAIHATSU MOTOR",
+          "alamat_pembeli": "JL. GAYA MOTOR III SUNTER II NO. 5, JAKARTA UTARA 14330",
+          "npwp_pembeli": "01.000.571.8-092.000",
+          "harga_jual_penggantian": "5.000.000,00",
+          "dikurangi_potongan_harga": "0,00",
+          "dikurangi_uang_muka": "0,00",
+          "dasar_pengenaan_pajak": "5.000.000,00",
+          "total_ppn": "550.000,00",
+          "total_ppnbm": "0,00",
+          "referensi": "FP22000021",
+          "penandatangan": "Krisdiana Ginanti"
+        }
+      }
+    },
+    {
+      "code": "kontrak",
+      "name": "Kontrak / Perjanjian",
+      "description": "Dokumen tidak terstruktur: PKS, MoU, Kontrak Kerja, Addendum, Berita Acara",
+      "retention_days": 365,
+      "min_confidence": 0.8,
+      "auto_keywords": [
+        "PERJANJIAN",
+        "KONTRAK",
+        "PIHAK PERTAMA",
+        "PIHAK KEDUA",
+        "PASAL 1",
+        "MEMORANDUM OF UNDERSTANDING"
+      ],
+      "metadata_schema": [
+        {
+          "name": "no_kontrak",
+          "label": "Nomor Kontrak / Perjanjian",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "judul_perjanjian",
+          "label": "Judul Perjanjian",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_perjanjian",
+          "label": "Tanggal Perjanjian",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "pihak_pertama",
+          "label": "Pihak Pertama",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "pihak_kedua",
+          "label": "Pihak Kedua",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "nilai_kontrak",
+          "label": "Nilai Kontrak",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "masa_berlaku",
+          "label": "Jangka Waktu / Masa Berlaku",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "lokasi_penandatanganan",
+          "label": "Lokasi Penandatanganan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "daftar_pasal",
+          "label": "Daftar Pasal Utama",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "ringkasan",
+          "label": "Ringkasan Isi",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "kontrak",
+        "class_name": "Kontrak / Perjanjian",
+        "fields": {
+          "no_kontrak": "PKS/2026/088/LEGAL",
+          "judul_perjanjian": "Contoh Judul Perjanjian",
+          "tanggal_perjanjian": "15-05-2026",
+          "pihak_pertama": "PT. ASTRA DAIHATSU MOTOR",
+          "pihak_kedua": "PT. SYNCRUM LOGISTICS",
+          "nilai_kontrak": "250.000.000",
+          "masa_berlaku": "Contoh Jangka Waktu / Masa Berlaku",
+          "lokasi_penandatanganan": "Contoh Lokasi Penandatanganan",
+          "daftar_pasal": "Contoh Daftar Pasal Utama",
+          "ringkasan": "Contoh Ringkasan Isi"
+        }
+      }
+    },
+    {
+      "code": "surat_resmi",
+      "name": "Surat Resmi / Memo",
+      "description": "Dokumen tidak terstruktur: Surat Resmi, Surat Edaran, Undangan, Memo Internal",
+      "retention_days": 180,
+      "min_confidence": 0.8,
+      "auto_keywords": [
+        "PERIHAL",
+        "LAMPIRAN",
+        "KEPADA YTH",
+        "HORMAT KAMI",
+        "SURAT EDARAN",
+        "MEMO INTERNAL"
+      ],
+      "metadata_schema": [
+        {
+          "name": "no_surat",
+          "label": "Nomor Surat",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_surat",
+          "label": "Tanggal Surat",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "lampiran",
+          "label": "Lampiran",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "perihal",
+          "label": "Perihal / Subjek",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "pengirim_instansi",
+          "label": "Pengirim / Instansi",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "penerima_tujuan",
+          "label": "Kepada / Penerima",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tembusan",
+          "label": "Tembusan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "penandatangan",
+          "label": "Penandatangan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "nominal_terkait",
+          "label": "Nominal Terkait (jika ada)",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "ringkasan",
+          "label": "Ringkasan Isi Surat",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "surat_resmi",
+        "class_name": "Surat Resmi / Memo",
+        "fields": {
+          "no_surat": "045/DIR/VI/2026",
+          "tanggal_surat": "15-05-2026",
+          "lampiran": "1 Berkas",
+          "perihal": "Pemberitahuan Jadwal Pengiriman Barang",
+          "pengirim_instansi": "Contoh Pengirim / Instansi",
+          "penerima_tujuan": "Contoh Kepada / Penerima",
+          "tembusan": "Contoh Tembusan",
+          "penandatangan": "Krisdiana Ginanti",
+          "nominal_terkait": "1.500.000",
+          "ringkasan": "Contoh Ringkasan Isi Surat"
+        }
+      }
+    },
+    {
+      "code": "sim",
+      "name": "SIM (Surat Izin Mengemudi)",
+      "description": "Surat Izin Mengemudi Kepolisian RI (SIM A / B / C / Internasional)",
+      "retention_days": 30,
+      "min_confidence": 0.85,
+      "auto_keywords": [
+        "SURAT IZIN MENGEMUDI",
+        "DRIVING LICENSE",
+        "KEPOLISIAN NEGARA",
+        "KORLANTAS",
+        "SIM A",
+        "SIM C"
+      ],
+      "metadata_schema": [
+        {
+          "name": "golongan_sim",
+          "label": "Golongan SIM (A/B/C)",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "no_sim",
+          "label": "Nomor SIM",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "nama",
+          "label": "Nama Lengkap",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "tempat_tgl_lahir",
+          "label": "Tempat / Tgl Lahir",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "gol_darah",
+          "label": "Golongan Darah",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "jenis_kelamin",
+          "label": "Jenis Kelamin",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "alamat",
+          "label": "Alamat",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "pekerjaan",
+          "label": "Pekerjaan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "polda_penerbit",
+          "label": "Polda / Satpas Penerbit",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "berlaku_hingga",
+          "label": "Berlaku Hingga",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        }
+      ],
+      "example_json": {
+        "document_type": "sim",
+        "class_name": "SIM (Surat Izin Mengemudi)",
+        "fields": {
+          "golongan_sim": "Contoh Golongan SIM (A/B/C)",
+          "no_sim": "DOC-2026-001",
+          "nama": "BUDI SANTOSO",
+          "tempat_tgl_lahir": "JAKARTA, 10-12-1989",
+          "gol_darah": "O",
+          "jenis_kelamin": "LAKI-LAKI",
+          "alamat": "JL. GAYA MOTOR III NO. 5",
+          "pekerjaan": "KARYAWAN SWASTA",
+          "polda_penerbit": "Contoh Polda / Satpas Penerbit",
+          "berlaku_hingga": "SEUMUR HIDUP"
+        }
+      }
+    },
+    {
+      "code": "akta",
+      "name": "Akta (Notaris / Kelahiran / Pendirian)",
+      "description": "Akta Kelahiran, Akta Nikah, Akta Pendirian PT/CV, dan Akta Notaris",
+      "retention_days": 365,
+      "min_confidence": 0.8,
+      "auto_keywords": [
+        "KUTIPAN AKTA",
+        "AKTA KELAHIRAN",
+        "AKTA PENDIRIAN",
+        "AKTA NOTARIS",
+        "NOTARIS",
+        "PENCATATAN SIPIL"
+      ],
+      "metadata_schema": [
+        {
+          "name": "jenis_akta",
+          "label": "Jenis Akta",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "no_akta",
+          "label": "Nomor Akta",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_akta",
+          "label": "Tanggal Akta",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "nama_notaris_pejabat",
+          "label": "Nama Notaris / Pejabat",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "nama_subjek_pihak",
+          "label": "Nama Subjek / Perusahaan / Pihak",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "tempat_terbit",
+          "label": "Tempat Terbit / Kedudukan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "nik_atau_identitas",
+          "label": "NIK / Identitas Terkait",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "uraian_ringkas",
+          "label": "Uraian / Ringkasan Akta",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "akta",
+        "class_name": "Akta (Notaris / Kelahiran / Pendirian)",
+        "fields": {
+          "jenis_akta": "Contoh Jenis Akta",
+          "no_akta": "DOC-2026-001",
+          "tanggal_akta": "15-05-2026",
+          "nama_notaris_pejabat": "BUDI SANTOSO",
+          "nama_subjek_pihak": "BUDI SANTOSO",
+          "tempat_terbit": "Contoh Tempat Terbit / Kedudukan",
+          "nik_atau_identitas": "Contoh NIK / Identitas Terkait",
+          "uraian_ringkas": "Contoh Uraian / Ringkasan Akta"
+        }
+      }
+    },
+    {
+      "code": "struk_belanja",
+      "name": "Struk Belanja / POS / EDC",
+      "description": "Struk kasir minimarket, restoran, SPBU, dan struk mesin EDC",
+      "retention_days": 180,
+      "min_confidence": 0.8,
+      "auto_keywords": [
+        "STRUK",
+        "KASIR",
+        "KEMBALI",
+        "KEMBALIAN",
+        "TUNAI",
+        "PPN INCLUDED",
+        "TERIMA KASIH",
+        "POS"
+      ],
+      "metadata_schema": [
+        {
+          "name": "nama_toko",
+          "label": "Nama Toko / Merchant",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "alamat_toko",
+          "label": "Alamat / Cabang Toko",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_waktu",
+          "label": "Tanggal & Jam Transaksi",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "no_struk",
+          "label": "Nomor Struk / Bon",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kasir",
+          "label": "Nama Kasir",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "subtotal",
+          "label": "Subtotal",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "diskon",
+          "label": "Diskon / Hemat",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "ppn",
+          "label": "PPN / PB1",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "total_bayar",
+          "label": "Total Bayar",
+          "regex": "",
+          "required": true,
+          "field_type": "number"
+        },
+        {
+          "name": "metode_pembayaran",
+          "label": "Metode Pembayaran",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kembalian",
+          "label": "Kembalian",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        }
+      ],
+      "example_json": {
+        "document_type": "struk_belanja",
+        "class_name": "Struk Belanja / POS / EDC",
+        "fields": {
+          "nama_toko": "BUDI SANTOSO",
+          "alamat_toko": "Contoh Alamat / Cabang Toko",
+          "tanggal_waktu": "15-05-2026",
+          "no_struk": "DOC-2026-001",
+          "kasir": "Contoh Nama Kasir",
+          "subtotal": "80.616.060",
+          "diskon": "1.500.000",
+          "ppn": "1.500.000",
+          "total_bayar": "1.500.000",
+          "metode_pembayaran": "Transfer Bank",
+          "kembalian": "1.500.000"
+        }
+      }
+    },
+    {
+      "code": "bond",
+      "name": "Bond / Bank Garansi / Obligasi",
+      "description": "Surety Bond, Bid Bond, Performance Bond, Bank Garansi, dan Obligasi",
+      "retention_days": 365,
+      "min_confidence": 0.85,
+      "auto_keywords": [
+        "BANK GARANSI",
+        "SURETY BOND",
+        "PERFORMANCE BOND",
+        "BID BOND",
+        "JAMINAN PELAKSANAAN",
+        "JAMINAN PENAWARAN",
+        "OBLIGASI"
+      ],
+      "metadata_schema": [
+        {
+          "name": "jenis_bond",
+          "label": "Jenis Bond / Garansi",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "no_bond",
+          "label": "Nomor Bond / Garansi",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "penerbit_bank_asuransi",
+          "label": "Penerbit (Bank / Asuransi)",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "principal_terjamin",
+          "label": "Terjamin (Principal)",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "beneficiary_penerima",
+          "label": "Penerima Jaminan (Beneficiary)",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "nilai_jaminan",
+          "label": "Nilai Jaminan / Nominal",
+          "regex": "",
+          "required": true,
+          "field_type": "number"
+        },
+        {
+          "name": "mata_uang",
+          "label": "Mata Uang",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_terbit",
+          "label": "Tanggal Terbit",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "tanggal_jatuh_tempo",
+          "label": "Tanggal Berakhir / Jatuh Tempo",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "proyek_kontrak_ref",
+          "label": "Referensi Proyek / Kontrak",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "bond",
+        "class_name": "Bond / Bank Garansi / Obligasi",
+        "fields": {
+          "jenis_bond": "Contoh Jenis Bond / Garansi",
+          "no_bond": "DOC-2026-001",
+          "penerbit_bank_asuransi": "Contoh Penerbit (Bank / Asuransi)",
+          "principal_terjamin": "Contoh Terjamin (Principal)",
+          "beneficiary_penerima": "Contoh Penerima Jaminan (Beneficiary)",
+          "nilai_jaminan": "1.500.000",
+          "mata_uang": "IDR",
+          "tanggal_terbit": "15-05-2020",
+          "tanggal_jatuh_tempo": "15-05-2026",
+          "proyek_kontrak_ref": "Contoh Referensi Proyek / Kontrak"
+        }
+      }
+    },
+    {
+      "code": "rekening_koran",
+      "name": "Rekening Koran / Mutasi Bank",
+      "description": "Laporan Mutasi Rekening Koran Bank (BCA, Mandiri, BNI, BRI, dll)",
+      "retention_days": 365,
+      "min_confidence": 0.85,
+      "auto_keywords": [
+        "REKENING KORAN",
+        "ACCOUNT STATEMENT",
+        "MUTASI REKENING",
+        "SALDO AWAL",
+        "SALDO AKHIR",
+        "NO. REKENING"
+      ],
+      "metadata_schema": [
+        {
+          "name": "nama_bank",
+          "label": "Nama Bank",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "no_rekening",
+          "label": "Nomor Rekening",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "nama_pemilik",
+          "label": "Nama Pemilik Rekening",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "periode_mutasi",
+          "label": "Periode Mutasi",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "mata_uang",
+          "label": "Mata Uang",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "saldo_awal",
+          "label": "Saldo Awal",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "total_kredit",
+          "label": "Total Mutasi Kredit",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "total_debet",
+          "label": "Total Mutasi Debet",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "saldo_akhir",
+          "label": "Saldo Akhir",
+          "regex": "",
+          "required": false,
+          "field_type": "number"
+        },
+        {
+          "name": "cabang_bank",
+          "label": "Cabang Bank",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "rekening_koran",
+        "class_name": "Rekening Koran / Mutasi Bank",
+        "fields": {
+          "nama_bank": "BUDI SANTOSO",
+          "no_rekening": "DOC-2026-001",
+          "nama_pemilik": "TRISNA YUDHIANTO PRAKOSO",
+          "periode_mutasi": "Contoh Periode Mutasi",
+          "mata_uang": "IDR",
+          "saldo_awal": "1.500.000",
+          "total_kredit": "1.500.000",
+          "total_debet": "1.500.000",
+          "saldo_akhir": "1.500.000",
+          "cabang_bank": "Contoh Cabang Bank"
+        }
+      }
+    },
+    {
+      "code": "resep_obat",
+      "name": "Resep Obat / Medis",
+      "description": "Resep Dokter, Copy Resep Apotek, dan Instruksi Dosis Obat",
+      "retention_days": 180,
+      "min_confidence": 0.75,
+      "auto_keywords": [
+        "RESEP",
+        "DR.",
+        "SIP",
+        "R/",
+        "APOTEK",
+        "PRO :",
+        "ATURAN PAKAI",
+        "KLINIK"
+      ],
+      "metadata_schema": [
+        {
+          "name": "nama_faskes_klinik",
+          "label": "Rumah Sakit / Klinik / Apotek",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "nama_dokter",
+          "label": "Nama Dokter",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "no_sip_dokter",
+          "label": "No. SIP / STR Dokter",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_resep",
+          "label": "Tanggal Resep",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "nama_pasien",
+          "label": "Nama Pasien",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "umur_tgl_lahir",
+          "label": "Umur / Tgl Lahir Pasien",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "daftar_obat_dosis",
+          "label": "Daftar Obat & Dosis",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "aturan_pakai",
+          "label": "Aturan Pakai (Signa)",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "catatan_dokter",
+          "label": "Catatan / Alergi",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "resep_obat",
+        "class_name": "Resep Obat / Medis",
+        "fields": {
+          "nama_faskes_klinik": "BUDI SANTOSO",
+          "nama_dokter": "BUDI SANTOSO",
+          "no_sip_dokter": "DOC-2026-001",
+          "tanggal_resep": "15-05-2026",
+          "nama_pasien": "BUDI SANTOSO",
+          "umur_tgl_lahir": "15-05-2026",
+          "daftar_obat_dosis": "1.500.000",
+          "aturan_pakai": "Contoh Aturan Pakai (Signa)",
+          "catatan_dokter": "Contoh Catatan / Alergi"
+        }
+      }
+    },
+    {
+      "code": "hasil_lab",
+      "name": "Hasil Laboratorium Medis",
+      "description": "Hasil Tes Darah, Patologi Klinik, Radiologi, dan Medical Check-Up",
+      "retention_days": 365,
+      "min_confidence": 0.8,
+      "auto_keywords": [
+        "LABORATORIUM",
+        "HASIL PEMERIKSAAN",
+        "NILAI RUJUKAN",
+        "HEMOGLOBIN",
+        "LEUKOSIT",
+        "NO. RM",
+        "MEDICAL CHECK"
+      ],
+      "metadata_schema": [
+        {
+          "name": "nama_lab_rs",
+          "label": "Nama Laboratorium / RS",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "no_lab_rm",
+          "label": "No. Lab / Rekam Medis",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_periksa",
+          "label": "Tanggal Pemeriksaan",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "nama_pasien",
+          "label": "Nama Pasien",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "jenis_kelamin_umur",
+          "label": "Jenis Kelamin / Umur",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "dokter_pengirim",
+          "label": "Dokter Pengirim / Penanggung Jawab",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "jenis_pemeriksaan",
+          "label": "Jenis Pemeriksaan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "hasil_abnormal_catatan",
+          "label": "Hasil Utama / Catatan Abnormal",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "kesimpulan_dokter",
+          "label": "Kesimpulan / Saran",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "hasil_lab",
+        "class_name": "Hasil Laboratorium Medis",
+        "fields": {
+          "nama_lab_rs": "BUDI SANTOSO",
+          "no_lab_rm": "DOC-2026-001",
+          "tanggal_periksa": "15-05-2026",
+          "nama_pasien": "BUDI SANTOSO",
+          "jenis_kelamin_umur": "Contoh Jenis Kelamin / Umur",
+          "dokter_pengirim": "Contoh Dokter Pengirim / Penanggung Jawab",
+          "jenis_pemeriksaan": "Contoh Jenis Pemeriksaan",
+          "hasil_abnormal_catatan": "Contoh Hasil Utama / Catatan Abnormal",
+          "kesimpulan_dokter": "Contoh Kesimpulan / Saran"
+        }
+      }
+    },
+    {
+      "code": "manual_teknis",
+      "name": "Manual Teknis / SOP / Datasheet",
+      "description": "Buku Panduan Teknis, SOP Operasional, Datasheet Mesin & Spesifikasi",
+      "retention_days": 365,
+      "min_confidence": 0.8,
+      "auto_keywords": [
+        "MANUAL",
+        "SPESIFIKASI",
+        "SPECIFICATION",
+        "STANDARD OPERATING PROCEDURE",
+        "SOP",
+        "REVISI",
+        "DATASHEET",
+        "PERINGATAN"
+      ],
+      "metadata_schema": [
+        {
+          "name": "judul_dokumen",
+          "label": "Judul Manual / SOP",
+          "regex": "",
+          "required": true,
+          "field_type": "text"
+        },
+        {
+          "name": "kode_dokumen",
+          "label": "Kode / Nomor Dokumen",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "versi_revisi",
+          "label": "Versi / Revisi",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "tanggal_efektif",
+          "label": "Tanggal Berlaku / Efektif",
+          "regex": "",
+          "required": false,
+          "field_type": "date"
+        },
+        {
+          "name": "model_perangkat",
+          "label": "Model / Tipe Perangkat",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "pabrikan_pembuat",
+          "label": "Pabrikan / Departemen",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "spesifikasi_utama",
+          "label": "Spesifikasi Utama",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "peringatan_keselamatan",
+          "label": "Peringatan Keselamatan",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        },
+        {
+          "name": "ringkasan",
+          "label": "Ringkasan Prosedur / Isi",
+          "regex": "",
+          "required": false,
+          "field_type": "text"
+        }
+      ],
+      "example_json": {
+        "document_type": "manual_teknis",
+        "class_name": "Manual Teknis / SOP / Datasheet",
+        "fields": {
+          "judul_dokumen": "Contoh Judul Manual / SOP",
+          "kode_dokumen": "DOC-2026-001",
+          "versi_revisi": "Contoh Versi / Revisi",
+          "tanggal_efektif": "15-05-2026",
+          "model_perangkat": "Contoh Model / Tipe Perangkat",
+          "pabrikan_pembuat": "Contoh Pabrikan / Departemen",
+          "spesifikasi_utama": "Contoh Spesifikasi Utama",
+          "peringatan_keselamatan": "Contoh Peringatan Keselamatan",
+          "ringkasan": "Contoh Ringkasan Prosedur / Isi"
+        }
+      }
+    },
+    {
+      "code": "stnk",
+      "name": "STNK / Pajak Kendaraan",
+      "description": "Surat Tanda Nomor Kendaraan Bermotor & SKPD Pajak Kendaraan",
+      "retention_days": 365,
+      "min_confidence": 0.8,
+      "auto_keywords": [
+        "SURAT TANDA NOMOR KENDARAAN",
+        "STNK",
+        "NOMOR REGISTRASI",
+        "NOMOR RANGKA",
+        "NOMOR MESIN",
+        "NOMOR BPKB",
+        "SURAT KETETAPAN PAJAK DAERAH",
+        "SWDKLLJ"
+      ],
+      "metadata_schema": [
+        {
+          "name": "no_registrasi",
+          "type": "text",
+          "label": "Nomor Registrasi / Plat",
+          "required": true
+        },
+        {
+          "name": "nama_pemilik",
+          "type": "text",
+          "label": "Nama Pemilik",
+          "required": true
+        },
+        {
+          "name": "alamat",
+          "type": "text",
+          "label": "Alamat",
+          "required": false
+        },
+        {
+          "name": "merk",
+          "type": "text",
+          "label": "Merk",
+          "required": false
+        },
+        {
+          "name": "type",
+          "type": "text",
+          "label": "Type",
+          "required": false
+        },
+        {
+          "name": "jenis",
+          "type": "text",
+          "label": "Jenis",
+          "required": false
+        },
+        {
+          "name": "model",
+          "type": "text",
+          "label": "Model",
+          "required": false
+        },
+        {
+          "name": "tahun_pembuatan",
+          "type": "text",
+          "label": "Tahun Pembuatan",
+          "required": false
+        },
+        {
+          "name": "isi_silinder",
+          "type": "text",
+          "label": "Isi Silinder (cc)",
+          "required": false
+        },
+        {
+          "name": "nomor_rangka",
+          "type": "text",
+          "label": "Nomor Rangka / VIN",
+          "required": true
+        },
+        {
+          "name": "nomor_mesin",
+          "type": "text",
+          "label": "Nomor Mesin",
+          "required": true
+        },
+        {
+          "name": "warna",
+          "type": "text",
+          "label": "Warna",
+          "required": false
+        },
+        {
+          "name": "bahan_bakar",
+          "type": "text",
+          "label": "Bahan Bakar",
+          "required": false
+        },
+        {
+          "name": "warna_tnkb",
+          "type": "text",
+          "label": "Warna TNKB",
+          "required": false
+        },
+        {
+          "name": "tahun_registrasi",
+          "type": "text",
+          "label": "Tahun Registrasi",
+          "required": false
+        },
+        {
+          "name": "nomor_bpkb",
+          "type": "text",
+          "label": "Nomor BPKB",
+          "required": false
+        },
+        {
+          "name": "berlaku_sampai",
+          "type": "date",
+          "label": "Berlaku Sampai",
+          "required": false
+        },
+        {
+          "name": "total_pajak_skpd",
+          "type": "number",
+          "label": "Total Pajak SKPD",
+          "required": false
+        }
+      ],
+      "example_json": {
+        "document_type": "stnk",
+        "class_name": "STNK / Pajak Kendaraan",
+        "fields": {
+          "no_registrasi": "B 0910 S",
+          "nama_pemilik": "TRISNA YUDHIANTO PRAKOSO",
+          "alamat": "JL. GAYA MOTOR III NO. 5",
+          "merk": "CHEVROLET",
+          "type": "FUK 52 S",
+          "jenis": "MOBIL PENUMPANG",
+          "model": "JEEP L.C.HDTP",
+          "tahun_pembuatan": "2018",
+          "isi_silinder": "2238",
+          "nomor_rangka": "UB352CUN4469891",
+          "nomor_mesin": "790603",
+          "warna": "HITAM METALIK",
+          "bahan_bakar": "SOLAR",
+          "warna_tnkb": "HITAM",
+          "tahun_registrasi": "2020",
+          "nomor_bpkb": "6480573B",
+          "berlaku_sampai": "16-05-2025",
+          "total_pajak_skpd": "657.200"
+        }
+      }
+    },
+    {
+      "code": "slip_gaji",
+      "name": "Slip Gaji Karyawan",
+      "description": "Slip Gaji Bulanan Karyawan (Penghasilan, Potongan, PPh 21, Take Home Pay)",
+      "retention_days": 365,
+      "min_confidence": 0.8,
+      "auto_keywords": [
+        "SLIP GAJI",
+        "GAJI POKOK",
+        "PENERIMAAN BERSIH",
+        "PENGHASILAN",
+        "POTONGAN",
+        "PAYSLIP",
+        "TAKE HOME PAY"
+      ],
+      "metadata_schema": [
+        {
+          "name": "nama_perusahaan",
+          "type": "text",
+          "label": "Nama Perusahaan",
+          "required": false
+        },
+        {
+          "name": "periode",
+          "type": "text",
+          "label": "Periode Gaji",
+          "required": true
+        },
+        {
+          "name": "nik_karyawan",
+          "type": "text",
+          "label": "NIK / ID Karyawan",
+          "required": false
+        },
+        {
+          "name": "nama_karyawan",
+          "type": "text",
+          "label": "Nama Karyawan",
+          "required": true
+        },
+        {
+          "name": "jabatan",
+          "type": "text",
+          "label": "Jabatan",
+          "required": false
+        },
+        {
+          "name": "status_karyawan",
+          "type": "text",
+          "label": "Status Karyawan",
+          "required": false
+        },
+        {
+          "name": "gaji_pokok",
+          "type": "number",
+          "label": "Gaji Pokok",
+          "required": false
+        },
+        {
+          "name": "total_penghasilan",
+          "type": "number",
+          "label": "Total Penghasilan (A)",
+          "required": false
+        },
+        {
+          "name": "pph21",
+          "type": "number",
+          "label": "Potongan PPh 21",
+          "required": false
+        },
+        {
+          "name": "total_potongan",
+          "type": "number",
+          "label": "Total Potongan (B)",
+          "required": false
+        },
+        {
+          "name": "penerimaan_bersih",
+          "type": "number",
+          "label": "Penerimaan Bersih (A-B)",
+          "required": true
+        },
+        {
+          "name": "terbilang",
+          "type": "text",
+          "label": "Terbilang",
+          "required": false
+        },
+        {
+          "name": "tanggal",
+          "type": "date",
+          "label": "Tanggal Slip",
+          "required": false
+        }
+      ],
+      "example_json": {
+        "document_type": "slip_gaji",
+        "class_name": "Slip Gaji Karyawan",
+        "fields": {
+          "nama_perusahaan": "PT. ALFARIAN TRIKUSUMA",
+          "periode": "1 Juni 2026 - 30 Juni 2026",
+          "nik_karyawan": "AT-1243",
+          "nama_karyawan": "SULISTIAWATI NINGRUM",
+          "jabatan": "Staf Operasional",
+          "status_karyawan": "Karyawan Tetap",
+          "gaji_pokok": "4.500.000",
+          "total_penghasilan": "5.675.000",
+          "pph21": "250.000",
+          "total_potongan": "350.000",
+          "penerimaan_bersih": "5.325.000",
+          "terbilang": "Delapan Puluh Sembilan Juta Empat Ratus Sembilan Puluh Tiga Ribu Delapan Ratus Dua Puluh Enam Rupiah",
+          "tanggal": "13-04-2022"
+        }
+      }
+    }
+  ]
+}

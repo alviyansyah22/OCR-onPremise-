@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [ ! -x ".venv/bin/python" ]; then
+  echo "Membuat virtual environment dan menginstall dependensi..."
+  python3 -m venv .venv
+  .venv/bin/pip install -r requirements.txt
+fi
+echo "Menjalankan OCR On-Premise di http://localhost:8000 ..."
+exec .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000

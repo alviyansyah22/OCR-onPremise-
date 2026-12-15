@@ -1,0 +1,415 @@
+"""100% Offline Least-Connections Reverse Proxy Load Balancer for OCR On-Premise.
+
+Run without modifying ANY file in the master OCR app:
+    uvicorn loadbalancer.lb_server:app --host 0.0.0.0 --port 8000
+
+Features:
+- Least-Connections load balancing (ideal for variable-duration CPU OCR jobs)
+- Automatic 5-second health checks (/api/health) + instant failover if a laptop drops
+- Sticky job_id routing for /api/ocr/progress/{job_id}
+- X-Served-By response header for performance test attribution
+- Built-in 100% offline Cluster Dashboard at /lb/dashboard and JSON telemetry at /lb/status
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import threading
+import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import requests
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse
+from requests.adapters import HTTPAdapter
+
+LB_DIR = Path(__file__).resolve().parent
+CONFIG_PATH = LB_DIR / "workers.json"
+
+HOP_BY_HOP_HEADERS = {
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailers",
+    "transfer-encoding",
+    "upgrade",
+    "host",
+    "content-length",
+}
+
+
+@dataclass
+class WorkerNode:
+    name: str
+    url: str
+    enabled: bool = True
+    healthy: bool = False
+    active_requests: int = 0
+    total_requests: int = 0
+    error_count: int = 0
+    total_latency_ms: float = 0.0
+    last_checked_at: Optional[str] = None
+    last_error: str = ""
+
+    @property
+    def avg_latency_ms(self) -> float:
+        ok_cnt = max(0, self.total_requests - self.error_count)
+        return round(self.total_latency_ms / ok_cnt, 1) if ok_cnt > 0 else 0.0
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "name": self.name,
+            "url": self.url,
+            "enabled": self.enabled,
+            "healthy": self.healthy,
+            "active_requests": self.active_requests,
+            "total_requests": self.total_requests,
+            "error_count": self.error_count,
+            "avg_latency_ms": self.avg_latency_ms,
+            "last_checked_at": self.last_checked_at,
+            "last_error": self.last_error,
+        }
+
+
+class ClusterState:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.workers: List[WorkerNode] = []
+        self.strategy: str = "least_connections"
+        self.health_interval: int = 5
+        self.request_timeout: int = 300
+        self._rr_idx: int = 0
+        self._job_sticky: Dict[str, tuple[str, float]] = {}
+        self.started_at: str = datetime.now(timezone.utc).isoformat()
+        self.session = requests.Session()
+        adapter = HTTPAdapter(pool_connections=32, pool_maxsize=64)
+        self.session.mount("http://", adapter)
+        self.session.mount("https://", adapter)
+        self.load_config()
+
+    def load_config(self) -> None:
+        if not CONFIG_PATH.is_file():
+            raw = {"workers": [{"name": "laptop-1-primary", "url": "http://127.0.0.1:8001", "enabled": True}]}
+        else:
+            raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        with self.lock:
+            old_map = {w.url: w for w in self.workers}
+            self.strategy = str(raw.get("strategy") or "least_connections")
+            self.health_interval = max(2, int(raw.get("health_check_interval_seconds", 5)))
+            self.request_timeout = max(30, int(raw.get("request_timeout_seconds", 300)))
+            new_list: List[WorkerNode] = []
+            for item in raw.get("workers", []):
+                url = str(item.get("url") or "").rstrip("/")
+                if not url:
+                    continue
+                prev = old_map.get(url)
+                if prev:
+                    prev.name = str(item.get("name") or prev.name)
+                    prev.enabled = bool(item.get("enabled", True))
+                    new_list.append(prev)
+                else:
+                    new_list.append(
+                        WorkerNode(
+                            name=str(item.get("name") or url),
+                            url=url,
+                            enabled=bool(item.get("enabled", True)),
+                        )
+                    )
+            self.workers = new_list
+
+    def check_worker_health(self, w: WorkerNode) -> None:
+        if not w.enabled:
+            w.healthy = False
+            w.last_error = "Disabled in workers.json"
+            w.last_checked_at = datetime.now(timezone.utc).isoformat()
+            return
+        try:
+            r = self.session.get(f"{w.url}/api/health", timeout=2.5)
+            w.healthy = r.status_code == 200
+            w.last_error = "" if w.healthy else f"HTTP {r.status_code}"
+        except Exception as exc:
+            w.healthy = False
+            w.last_error = str(exc)[:120]
+        w.last_checked_at = datetime.now(timezone.utc).isoformat()
+
+    def check_all_health(self) -> None:
+        with self.lock:
+            nodes = list(self.workers)
+        for w in nodes:
+            self.check_worker_health(w)
+        # Prune old sticky job entries (> 15 min)
+        cutoff = time.time() - 900.0
+        with self.lock:
+            self._job_sticky = {k: v for k, v in self._job_sticky.items() if v[1] >= cutoff}
+
+    def bind_job(self, job_id: str, worker_name: str) -> None:
+        if not job_id:
+            return
+        with self.lock:
+            self._job_sticky[job_id] = (worker_name, time.time())
+
+    def get_sticky_worker(self, job_id: str) -> Optional[WorkerNode]:
+        with self.lock:
+            entry = self._job_sticky.get(job_id)
+            if not entry:
+                return None
+            wname = entry[0]
+            for w in self.workers:
+                if w.name == wname and w.enabled and w.healthy:
+                    return w
+        return None
+
+    def pick_worker(self, exclude_urls: Optional[set[str]] = None) -> Optional[WorkerNode]:
+        exclude = exclude_urls or set()
+        with self.lock:
+            candidates = [w for w in self.workers if w.enabled and w.healthy and w.url not in exclude]
+            if not candidates:
+                # Last-resort fallback: try enabled workers even if health check hasn't flipped yet
+                candidates = [w for w in self.workers if w.enabled and w.url not in exclude]
+            if not candidates:
+                return None
+            if self.strategy == "round_robin":
+                chosen = candidates[self._rr_idx % len(candidates)]
+                self._rr_idx += 1
+                return chosen
+            # Least-Connections with round-robin tie breaker
+            min_active = min(w.active_requests for w in candidates)
+            tied = [w for w in candidates if w.active_requests == min_active]
+            chosen = tied[self._rr_idx % len(tied)]
+            self._rr_idx += 1
+            return chosen
+
+
+STATE = ClusterState()
+
+
+async def _health_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(STATE.check_all_health)
+        except Exception:
+            pass
+        await asyncio.sleep(STATE.health_interval)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await asyncio.to_thread(STATE.check_all_health)
+    task = asyncio.create_task(_health_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(title="OCR On-Premise Load Balancer", lifespan=lifespan)
+
+
+@app.get("/lb/status")
+def lb_status() -> Dict[str, Any]:
+    with STATE.lock:
+        workers = [w.to_dict() for w in STATE.workers]
+    total_reqs = sum(w["total_requests"] for w in workers)
+    online = sum(1 for w in workers if w["healthy"])
+    return {
+        "strategy": STATE.strategy,
+        "started_at": STATE.started_at,
+        "online_workers": online,
+        "total_workers": len(workers),
+        "total_requests": total_reqs,
+        "workers": workers,
+    }
+
+
+@app.post("/lb/reload")
+def lb_reload() -> Dict[str, Any]:
+    STATE.load_config()
+    STATE.check_all_health()
+    return {"status": "reloaded", **lb_status()}
+
+
+@app.get("/lb/dashboard", response_class=HTMLResponse)
+def lb_dashboard() -> str:
+    return """<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OCR Cluster Load Balancer Dashboard</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f1f5f9;color:#0f172a;margin:0;padding:24px;}
+    .wrap{max-width:980px;margin:0 auto;}
+    .head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;}
+    .card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px;box-shadow:0 1px 3px rgba(15,23,42,.06);margin-bottom:14px;}
+    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px;}
+    .kpi{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;}
+    .kpi-lbl{font-size:12px;color:#64748b;font-weight:600;}
+    .kpi-val{font-size:26px;font-weight:800;margin-top:4px;color:#0f172a;}
+    table{width:100%;border-collapse:collapse;font-size:13.5px;}
+    th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #e2e8f0;}
+    th{font-size:11.5px;text-transform:uppercase;color:#64748b;background:#f8fafc;}
+    .pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;}
+    .ok{background:#dcfce7;color:#166534;}
+    .off{background:#fee2e2;color:#991b1b;}
+    .btn{padding:8px 14px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:700;cursor:pointer;text-decoration:none;font-size:13px;}
+    .btn-primary{background:#4f46e5;border-color:#4f46e5;color:#fff;}
+    .bar-bg{height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;min-width:90px;}
+    .bar-fill{height:100%;background:linear-gradient(90deg,#4f46e5,#0ea5e9);}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h1 style="margin:0;font-size:22px;">⚖️ OCR On-Premise Load Balancer</h1>
+        <div style="color:#64748b;font-size:13px;margin-top:3px;">100% Offline Cluster Monitor • Auto-refresh setiap 3 detik</div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" onclick="reloadCfg()">🔄 Reload workers.json</button>
+        <a class="btn btn-primary" href="/user">Buka Portal User →</a>
+        <a class="btn" href="/admin">Admin CMS →</a>
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="kpi-lbl">Worker Online</div><div id="kOnline" class="kpi-val">0 / 0</div></div>
+      <div class="kpi"><div class="kpi-lbl">Total Request Ditangani</div><div id="kTotal" class="kpi-val">0</div></div>
+      <div class="kpi"><div class="kpi-lbl">Sedang Diproses (Aktif)</div><div id="kActive" class="kpi-val">0</div></div>
+      <div class="kpi"><div class="kpi-lbl">Strategi Balancing</div><div id="kStrat" class="kpi-val" style="font-size:18px;">—</div></div>
+    </div>
+    <div class="card">
+      <h3 style="margin:0 0 12px 0;font-size:15px;">Status Node Worker</h3>
+      <table>
+        <thead>
+          <tr><th>Node</th><th>Alamat Worker</th><th>Status</th><th>Aktif</th><th>Total Req</th><th>Porsi Beban</th><th>Avg Latency</th><th>Error</th></tr>
+        </thead>
+        <tbody id="wBody"></tbody>
+      </table>
+    </div>
+  </div>
+  <script>
+    async function refresh() {
+      const r = await fetch('/lb/status');
+      const d = await r.json();
+      document.getElementById('kOnline').textContent = `${d.online_workers} / ${d.total_workers}`;
+      document.getElementById('kTotal').textContent = d.total_requests;
+      document.getElementById('kActive').textContent = (d.workers||[]).reduce((a,w)=>a+w.active_requests, 0);
+      document.getElementById('kStrat').textContent = d.strategy;
+      const tot = Math.max(1, d.total_requests);
+      document.getElementById('wBody').innerHTML = (d.workers||[]).map(w => {
+        const pct = Math.round((w.total_requests / tot) * 100);
+        return `<tr>
+          <td><strong>${w.name}</strong></td>
+          <td><code>${w.url}</code></td>
+          <td><span class="pill ${w.healthy?'ok':'off'}">${w.healthy?'🟢 ONLINE':'🔴 OFFLINE'}</span>${w.last_error?`<div style="font-size:11px;color:#991b1b;margin-top:2px;">${w.last_error}</div>`:''}</td>
+          <td><strong>${w.active_requests}</strong></td>
+          <td>${w.total_requests}</td>
+          <td><div style="display:flex;align-items:center;gap:8px;"><div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div><span>${pct}%</span></div></td>
+          <td>${w.avg_latency_ms} ms</td>
+          <td>${w.error_count}</td>
+        </tr>`;
+      }).join('');
+    }
+    async function reloadCfg() { await fetch('/lb/reload', {method:'POST'}); refresh(); }
+    refresh();
+    setInterval(refresh, 3000);
+  </script>
+</body>
+</html>"""
+
+
+def _extract_job_id_from_body(body: bytes) -> str:
+    if not body or b"job_id" not in body:
+        return ""
+    m = re.search(rb'name="job_id"\r\n\r\n([A-Za-z0-9_\-]{4,80})', body)
+    return m.group(1).decode("ascii", errors="ignore") if m else ""
+
+
+@app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+async def proxy_all(full_path: str, request: Request) -> Response:
+    body = await request.body()
+    query = request.url.query
+    path_with_query = f"/{full_path}" + (f"?{query}" if query else "")
+
+    fwd_headers = {
+        k: v for k, v in request.headers.items() if k.lower() not in HOP_BY_HOP_HEADERS
+    }
+    fwd_headers["X-Forwarded-For"] = request.client.host if request.client else "127.0.0.1"
+
+    # Sticky routing for /api/ocr/progress/{job_id}
+    sticky_worker = None
+    if full_path.startswith("api/ocr/progress/"):
+        jid = full_path.split("api/ocr/progress/", 1)[1].strip("/")
+        sticky_worker = STATE.get_sticky_worker(jid)
+
+    tried_urls: set[str] = set()
+    last_exc: Optional[Exception] = None
+
+    for attempt in range(max(1, len(STATE.workers))):
+        worker = sticky_worker if (attempt == 0 and sticky_worker) else STATE.pick_worker(exclude_urls=tried_urls)
+        if not worker:
+            break
+        tried_urls.add(worker.url)
+
+        # Record job_id affinity when starting /api/ocr
+        if full_path == "api/ocr" and request.method == "POST":
+            jid = request.query_params.get("job_id") or _extract_job_id_from_body(body)
+            if jid:
+                STATE.bind_job(jid, worker.name)
+
+        target_url = f"{worker.url}{path_with_query}"
+        t0 = time.perf_counter()
+        with STATE.lock:
+            worker.active_requests += 1
+            worker.total_requests += 1
+
+        try:
+            upstream = await asyncio.to_thread(
+                STATE.session.request,
+                method=request.method,
+                url=target_url,
+                headers=fwd_headers,
+                data=body if body else None,
+                timeout=STATE.request_timeout,
+                allow_redirects=False,
+            )
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            with STATE.lock:
+                worker.active_requests = max(0, worker.active_requests - 1)
+                worker.total_latency_ms += elapsed_ms
+                worker.healthy = True
+
+            resp_headers = {
+                k: v for k, v in upstream.headers.items() if k.lower() not in HOP_BY_HOP_HEADERS
+            }
+            resp_headers["X-Served-By"] = worker.name
+            return Response(
+                content=upstream.content,
+                status_code=upstream.status_code,
+                headers=resp_headers,
+                media_type=upstream.headers.get("content-type"),
+            )
+        except Exception as exc:
+            last_exc = exc
+            with STATE.lock:
+                worker.active_requests = max(0, worker.active_requests - 1)
+                worker.error_count += 1
+                worker.healthy = False
+                worker.last_error = str(exc)[:120]
+            continue
+
+    raise HTTPException(
+        status_code=503,
+        detail=f"Semua worker OCR tidak dapat dijangkau. Error terakhir: {last_exc}",
+    )

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>API Docs (100% Offline) — OCR On-Premise</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <style>
+    .docs-wrap { max-width: 1180px; margin: 0 auto; padding: 24px 22px 48px; }
+    .docs-search-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 16px 0 20px; }
+    .docs-search-row input { flex: 1; min-width: 240px; }
+    .endpoint-list { display: flex; flex-direction: column; gap: 10px; }
+    .ep-card { background: var(--surface); border: 1px solid var(--border); border-radius: 13px; overflow: hidden; box-shadow: var(--shadow-xs); }
+    .ep-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; cursor: pointer; transition: background 0.12s; }
+    .ep-head:hover { background: #f8faff; }
+    .ep-method { font-size: 11px; font-weight: 800; padding: 4px 9px; border-radius: 7px; min-width: 62px; text-align: center; letter-spacing: 0.04em; }
+    .m-GET { background: #e0f2fe; color: #0369a1; }
+    .m-POST { background: #dcfce7; color: #15803d; }
+    .m-PUT, .m-PATCH { background: #fef3c7; color: #b45309; }
+    .m-DELETE { background: #fee2e2; color: #b91c1c; }
+    .ep-path { font-family: var(--font-mono); font-size: 13.5px; font-weight: 700; color: var(--text); }
+    .ep-summary { font-size: 12.5px; color: var(--text-muted); margin-left: auto; }
+    .ep-body { display: none; padding: 14px 16px; border-top: 1px solid var(--border); background: var(--surface-alt); font-size: 13px; }
+    .ep-card.open .ep-body { display: block; }
+    .ep-pre { background: #0f172a; color: #e2e8f0; padding: 12px 14px; border-radius: 10px; font-family: var(--font-mono); font-size: 12px; overflow: auto; max-height: 260px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark">API</div>
+      <div>
+        <h1>OCR On-Premise — REST API Docs</h1>
+        <p class="subtitle">100% Offline / Air-Gapped Viewer • Sumber langsung dari <code>/openapi.json</code></p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="status-pill status-ready">100% Offline • Zero CDN</span>
+      <a href="/openapi.json" target="_blank" class="btn btn-outline btn-sm">OpenAPI JSON</a>
+      <a href="/admin" class="btn btn-outline btn-sm">← Admin CMS</a>
+      <a href="/user" class="btn btn-primary btn-sm">Portal User</a>
+    </div>
+  </header>
+
+  <main class="docs-wrap">
+    <div class="panel">
+      <h2 id="apiTitle" class="panel-title">Memuat spesifikasi OpenAPI lokal...</h2>
+      <p id="apiDesc" class="subtitle"></p>
+
+      <div class="docs-search-row">
+        <input id="epSearch" type="search" class="input-search" placeholder="Cari endpoint (misal: /api/ocr, webhook, classes, verification)..." />
+        <select id="epMethodFilter" class="input-select" style="width:150px;">
+          <option value="ALL">Semua Method</option>
+          <option value="GET">GET</option>
+          <option value="POST">POST</option>
+          <option value="PUT">PUT</option>
+          <option value="PATCH">PATCH</option>
+          <option value="DELETE">DELETE</option>
+        </select>
+        <span id="epCount" class="badge">0 endpoint</span>
+      </div>
+
+      <div id="endpointList" class="endpoint-list"></div>
+    </div>
+  </main>
+
+  <script>
+    (async () => {
+      const res = await fetch("/openapi.json");
+      const spec = await res.json();
+      document.getElementById("apiTitle").textContent = `${spec.info?.title || "API"} (v${spec.info?.version || "1.0"})`;
+      document.getElementById("apiDesc").textContent = spec.info?.description || "";
+
+      const rows = [];
+      for (const [path, methods] of Object.entries(spec.paths || {})) {
+        for (const [method, info] of Object.entries(methods)) {
+          rows.push({ path, method: method.toUpperCase(), info });
+        }
+      }
+
+      const listEl = document.getElementById("endpointList");
+      const searchEl = document.getElementById("epSearch");
+      const filterEl = document.getElementById("epMethodFilter");
+      const countEl = document.getElementById("epCount");
+
+      function render() {
+        const q = searchEl.value.trim().toLowerCase();
+        const mf = filterEl.value;
+        const filtered = rows.filter((r) => {
+          if (mf !== "ALL" && r.method !== mf) return false;
+          if (!q) return true;
+          return r.path.toLowerCase().includes(q) || (r.info.summary || "").toLowerCase().includes(q);
+        });
+        countEl.textContent = `${filtered.length} endpoint`;
+        listEl.innerHTML = "";
+        filtered.forEach((r) => {
+          const card = document.createElement("div");
+          card.className = "ep-card";
+          const params = (r.info.parameters || []).map((p) => `${p.in}: ${p.name}${p.required ? " *" : ""}`).join(", ");
+          const curlCmd = `curl -X ${r.method} "${location.origin}${r.path}" -H "X-API-Key: YOUR_API_KEY"`;
+          card.innerHTML = `
+            <div class="ep-head">
+              <span class="ep-method m-${r.method}">${r.method}</span>
+              <span class="ep-path">${r.path}</span>
+              <span class="ep-summary">${r.info.summary || ""}</span>
+            </div>
+            <div class="ep-body">
+              ${r.info.description ? `<p style="margin-bottom:8px;">${r.info.description}</p>` : ""}
+              ${params ? `<p style="margin-bottom:6px;"><strong>Parameters:</strong> <code>${params}</code></p>` : ""}
+              <div><strong>Contoh cURL (On-Premise):</strong></div>
+              <pre class="ep-pre">${curlCmd}</pre>
+            </div>
+          `;
+          card.querySelector(".ep-head").addEventListener("click", () => card.classList.toggle("open"));
+          listEl.appendChild(card);
+        });
+      }
+
+      searchEl.addEventListener("input", render);
+      filterEl.addEventListener("change", render);
+      render();
+    })();
+  </script>
+</body>
+</html>

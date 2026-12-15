@@ -1,0 +1,14 @@
+[Unit]
+Description=OCR On-Premise FastAPI + PaddleOCR CPU Service
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ocr-onpremise
+EnvironmentFile=/opt/ocr-onpremise/.env
+ExecStart=/opt/ocr-onpremise/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
