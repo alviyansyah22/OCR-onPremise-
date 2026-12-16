@@ -628,11 +628,13 @@ def parse_invoice_smart(blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
         buyer_name = _capture(
             "buyer_name",
             r"^(?:Bill\s*To|Billed\s*To|Sold\s*To|Customer(?:\s*Name(?:\s*&\s*Address)?)?|"
-            r"Kepada(?:\s*(?:Yth\.?|/\s*To))?|Ditagihkan\s*Kepada|"
+            r"Kepada(?:\s*(?:Yth\.?|/\s*To|Vendor\s*/?\s*Supplier))?|Ditagihkan\s*Kepada|"
             r"Untuk\s*Perusahaan|Perusahaan|Pengguna\s*Jasa|Nama\s*Pelanggan|"
-            r"Nama\s*Account(?:\s*/\s*Account\s*Name)?|To)\b",
+            r"Nama\s*Account(?:\s*/\s*Account\s*Name)?|To)(?:\s*\([^)]{1,24}\))?\b",
             exclude_pat=r"total|jatuh\s*tempo|auto|nama\s*perusahaan",
         )
+    if buyer_name and re.fullmatch(r"\(?\s*(?:buyer|customer|pembeli|pelanggan|client|klien|vendor|supplier)\s*\)?", buyer_name, re.IGNORECASE):
+        buyer_name = None
 
     # 6b. Vendor / Merchant Info (prefer explicit vendor label / PKP section, then distinct PT/CV, then header)
     merchant = None

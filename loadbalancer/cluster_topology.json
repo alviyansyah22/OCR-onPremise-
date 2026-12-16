@@ -1,0 +1,25 @@
+{
+  "frontend": {
+    "name": "frontend-server-1",
+    "url": "http://127.0.0.1:3000",
+    "enabled": true
+  },
+  "backend": {
+    "name": "backend-core-1",
+    "url": "http://127.0.0.1:8010",
+    "enabled": true
+  },
+  "internal_token": "ocr-internal-3tier-secret-2026",
+  "ocr_engines": [
+    {
+      "name": "ocr-engine-1",
+      "url": "http://127.0.0.1:8012",
+      "enabled": true
+    },
+    {
+      "name": "ocr-engine-2",
+      "url": "http://192.168.20.163:8012",
+      "enabled": false
+    }
+  ]
+}

@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OCR On-Premise — PaddleOCR CPU + PostgreSQL</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20261216e" />
+</head>
+<body>
+  <!-- Login Overlay -->
+  <div id="loginOverlay" class="login-overlay hidden">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="logo-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 12h6"/></svg>
+        </div>
+        <div>
+          <h2>Masuk OCR On-Premise</h2>
+          <p class="subtitle">Akses internal terenkripsi • PostgreSQL Audit Aktif</p>
+        </div>
+      </div>
+      <form id="loginForm" class="login-form">
+        <label>
+          <span>Username</span>
+          <input id="loginUsername" type="text" value="admin" required autocomplete="username" />
+        </label>
+        <label>
+          <span>Password</span>
+          <input id="loginPassword" type="password" placeholder="Masukkan password" required autocomplete="current-password" />
+        </label>
+        <div id="loginError" class="alert-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Masuk</button>
+      </form>
+      <p class="login-hint">Hubungi Administrator sistem jika Anda lupa kredensial login.</p>
+    </div>
+  </div>
+
+  <!-- Topbar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 12h6"/></svg>
+      </div>
+      <div>
+        <h1>OCR On-Premise <span class="brand-version-pill">IDP</span></h1>
+        <p class="subtitle">Portal User • PaddleOCR + Tesseract + Hybrid CPU</p>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <span id="engineStatus" class="status-pill">Memeriksa...</span>
+      <span id="dbStatus" class="status-pill">DB...</span>
+      <a id="adminCmsLink" href="/admin" class="btn btn-primary btn-sm hidden">Admin CMS →</a>
+      <button id="logoutBtn" class="btn btn-outline btn-sm hidden">Keluar (<span id="userLabel"></span>)</button>
+    </div>
+  </header>
+
+  <!-- ==================== VIEW 1: OCR & BATCH ==================== -->
+  <main id="view-ocr" class="layout view-section active">
+    <section class="panel control-panel">
+      <div class="control-scroll">
+        <div class="mode-switch">
+          <button type="button" class="mode-btn active" data-mode="single">📄 Single File</button>
+          <button type="button" class="mode-btn" data-mode="batch">📚 Batch Upload</button>
+        </div>
+
+        <div class="step-section mt-md">
+          <div class="step-label"><span class="step-dot">1</span>Unggah Dokumen</div>
+          <div id="dropZone" class="drop-zone" tabindex="0" role="button">
+            <input id="fileInput" type="file" accept=".png,.jpg,.jpeg,.bmp,.tiff,.tif,.webp,.pdf" hidden />
+            <div class="drop-icon-circle" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <p id="dropTitle" class="drop-title">Tarik &amp; lepas file di sini</p>
+            <p id="dropHint" class="drop-hint">JPG, PNG, WEBP, TIFF, PDF • maks 100 MB</p>
+            <div id="selectedFileBadge" class="file-badge hidden"></div>
+          </div>
+          <!-- Single File Pre-OCR Tools: PDF Page Range & Quick Rotate/Crop -->
+          <div id="singlePreOcrBar" class="preocr-bar hidden">
+            <button type="button" id="openPreOcrCropBtn" class="btn btn-outline btn-sm btn-full hidden">✂️ Putar / Crop Gambar Sebelum OCR</button>
+            <div id="pdfPageRangeWrap" class="input-group hidden" style="margin:0;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;">
+                <label for="pdfPageRangeInput" style="font-size:11.5px;margin:0;">📄 Rentang Halaman PDF <span id="pdfTotalPagesBadge" class="badge hidden" style="font-size:10px;padding:1px 6px;margin-left:4px;"></span></label>
+                <button type="button" id="openPdfPickerBtn" class="btn btn-primary btn-xs">👁️ Lihat &amp; Pilih Halaman</button>
+              </div>
+              <input id="pdfPageRangeInput" type="text" placeholder="Semua halaman, atau mis: 1-3, 5" />
+            </div>
+          </div>
+
+          <!-- Pre-Upload Batch File Thumbnail Queue -->
+          <div id="batchQueuePreview" class="batch-queue-box hidden">
+            <div class="batch-queue-head">
+              <span id="batchQueueCount" style="font-weight:700;font-size:12px;color:#334155;">0 file siap diproses</span>
+              <button type="button" id="clearBatchQueueBtn" class="btn btn-ghost btn-xs" style="color:#dc2626;">Hapus Semua</button>
+            </div>
+            <div id="batchQueueList" class="batch-queue-list"></div>
+          </div>
+        </div>
+
+        <div id="batchNameWrap" class="input-group mt-md hidden">
+          <label for="batchNameInput">Nama Batch (Opsional)</label>
+          <input id="batchNameInput" type="text" placeholder="Contoh: Batch Invoice Desember 2026" />
+        </div>
+
+        <div class="step-section mt-md">
+          <div class="step-label"><span class="step-dot">2</span>Engine OCR</div>
+          <div class="doc-type-grid" id="engineGroup">
+            <button type="button" class="doc-chip active" data-engine="paddleocr">
+              <span class="chip-title">⚡ PaddleOCR</span>
+              <span class="chip-desc">Cepat &amp; akurat (CPU)</span>
+            </button>
+            <button type="button" class="doc-chip" data-engine="tesseract" id="tesseractChip">
+              <span class="chip-title">🔤 Tesseract</span>
+              <span class="chip-desc" id="tesseractChipDesc">Teks scan bersih</span>
+            </button>
+            <button type="button" class="doc-chip chip-wide" data-engine="hybrid" id="hybridChip">
+              <span class="chip-title">✨ Hybrid (PaddleOCR + Tesseract + Crop)</span>
+              <span class="chip-desc" id="hybridChipDesc">Akurasi tertinggi • Pilih hasil terbaik tiap field</span>
+            </button>
+            <button type="button" class="doc-chip chip-wide chip-gemini hidden" data-engine="gemini" id="geminiChip">
+              <span class="chip-title">💎 Gemini Vision AI <span class="gemini-pill">CLOUD AI</span></span>
+              <span class="chip-desc" id="geminiChipDesc">Tulisan tangan ekstrem, scan buram &amp; layout rumit</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="step-section mt-md">
+          <div class="step-label"><span class="step-dot">3</span>Jenis Dokumen</div>
+          <div class="doc-type-grid" id="docTypeGroup">
+            <button type="button" class="doc-chip active" data-type="general">
+              <span class="chip-title">📄 Umum / PDF</span>
+              <span class="chip-desc">Dokumen scan</span>
+            </button>
+            <button type="button" class="doc-chip" data-type="ktp">
+              <span class="chip-title">🪪 KTP</span>
+              <span class="chip-desc">NIK &amp; identitas</span>
+            </button>
+            <button type="button" class="doc-chip" data-type="invoice">
+              <span class="chip-title">🧾 Invoice</span>
+              <span class="chip-desc">Faktur &amp; struk</span>
+            </button>
+            <button type="button" class="doc-chip" data-type="table">
+              <span class="chip-title">📊 Tabel</span>
+              <span class="chip-desc">Baris &amp; kolom</span>
+            </button>
+            <button type="button" class="doc-chip chip-wide" data-type="handwriting">
+              <span class="chip-title">✍️ Tulisan Tangan</span>
+              <span class="chip-desc">Denoise + kontras adaptif</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="step-section mt-md">
+          <div class="step-label"><span class="step-dot">4</span>Template Layout</div>
+          <select id="templateSelect" class="input-select" style="width:100%;">
+            <option value="auto">Auto-Detect Template (berdasarkan kata kunci)</option>
+            <option value="none">Tanpa Template (Parser Bawaan)</option>
+          </select>
+        </div>
+
+        <details class="options-box mt-md" id="preprocDetails">
+          <summary>
+            <span>⚙️ Opsi Preprocessing &amp; Ejaan</span>
+            <span id="preprocActiveCount" class="preproc-badge">2 aktif</span>
+          </summary>
+
+          <!-- 1-Click Smart Preprocessing Presets -->
+          <div class="preproc-presets" id="preprocPresetBar">
+            <button type="button" class="pp-pill active" data-pp="standard">⚡ Standar</button>
+            <button type="button" class="pp-pill" data-pp="phone_ktp">🪪 Foto HP / KTP</button>
+            <button type="button" class="pp-pill" data-pp="faded_scan">🖨️ Scan Pudar</button>
+            <button type="button" class="pp-pill" data-pp="thermal">🧾 Struk Thermal</button>
+          </div>
+
+          <div class="checkbox-grid">
+            <div class="preproc-group-label">Orientasi &amp; Potong Tepi</div>
+            <label class="check-item" title="Otomatis memutar dokumen yang miring 90°, 180°, atau 270° menjadi tegak">
+              <input type="checkbox" id="optAutoOrient" checked />
+              <span>🔄 Auto-Orientasi (90°/180°/270°)</span>
+            </label>
+            <label class="check-item" title="Meluruskan kemiringan halus (±12°) pada hasil scan atau foto">
+              <input type="checkbox" id="optDeskew" />
+              <span>📐 Luruskan Miring Halus (Deskew)</span>
+            </label>
+            <label class="check-item" title="Otomatis memotong latar meja di sekitar KTP, struk, atau kertas dokumen">
+              <input type="checkbox" id="optAutoCrop" />
+              <span>✂️ Auto-Crop Dokumen (Potong Latar)</span>
+            </label>
+
+            <div class="preproc-group-label">Cahaya, Ketajaman &amp; Noise</div>
+            <label class="check-item" title="Menghilangkan bayangan tangan/HP dan meratakan cahaya tidak merata">
+              <input type="checkbox" id="optRemoveShadow" />
+              <span>☀️ Hapus Bayangan &amp; Ratakan Cahaya</span>
+            </label>
+            <label class="check-item" title="Meningkatkan kontras teks secara adaptif (CLAHE)">
+              <input type="checkbox" id="optContrast" checked />
+              <span>✨ Tingkatkan Kontras (CLAHE)</span>
+            </label>
+            <label class="check-item" title="Menajamkan pinggiran huruf pada foto sedikit buram / out-of-focus">
+              <input type="checkbox" id="optSharpen" />
+              <span>🔎 Pertajam Teks Buram (Sharpen)</span>
+            </label>
+            <label class="check-item" title="Mengurangi bintik noise pada foto kamera redup atau scan kasar">
+              <input type="checkbox" id="optDenoise" />
+              <span>🧹 Kurangi Noise / Bintik (Denoise)</span>
+            </label>
+
+            <div class="preproc-group-label">Mode Warna, Garis &amp; Ejaan</div>
+            <label class="check-item" title="Ubah jadi hitam-putih tajam (sangat efektif untuk fotokopi pudar & struk)">
+              <input type="checkbox" id="optBinarize" />
+              <span>⬛ Hitam-Putih Bersih (Binarisasi)</span>
+            </label>
+            <label class="check-item" title="Hapus garis tabel/kotak tipis yang menempel atau memotong huruf">
+              <input type="checkbox" id="optRemoveLines" />
+              <span>🚫 Hapus Garis Tabel / Kotak</span>
+            </label>
+            <label class="check-item" title="Ubah gambar berwarna ke skala abu-abu">
+              <input type="checkbox" id="optGrayscale" />
+              <span>🌫️ Mode Grayscale</span>
+            </label>
+            <label class="check-item" title="Perbaiki typo ringan kata Bahasa Indonesia secara 100% offline">
+              <input type="checkbox" id="optSpellcheckId" checked />
+              <span>🇮🇩 Koreksi Ejaan Bahasa Indonesia (Auto-Typo)</span>
+            </label>
+          </div>
+        </details>
+
+        <div id="errorBox" class="alert-error hidden"></div>
+        <div id="successBox" class="alert-success hidden"></div>
+      </div>
+
+      <!-- Sticky CTA Footer so Proses OCR is ALWAYS visible without scrolling -->
+      <div class="control-footer">
+        <label class="check-item" style="margin:0 0 8px 0;font-size:12.5px;" title="Otomatis memecah 1 PDF bundel menjadi dokumen terpisah per jenis (mis. Hal 1 Invoice, Hal 2 Faktur Pajak, Hal 3 Kwitansi)">
+          <input type="checkbox" id="optSplitBundle" />
+          <span>📑 <strong>Auto-Split PDF Bundel</strong> (1 PDF banyak dokumen)</span>
+        </label>
+        <button id="processBtn" class="btn btn-primary btn-cta btn-full" disabled>
+          <span id="processSpinner" class="spinner hidden"></span>
+          <span id="processBtnText">🚀 Proses OCR</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="panel result-panel">
+      <div class="result-header">
+        <div>
+          <h2 class="panel-title">Hasil OCR</h2>
+          <div id="metricsBar" class="metrics-bar hidden">
+            <span id="metricPages">1 halaman</span> •
+            <span id="metricBlocks">0 blok</span> •
+            <span id="metricConf">0% akurasi</span> •
+            <span id="metricTime">0.00 dtk</span>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <label id="maskPiiPillWrap" class="mask-pii-pill hidden" title="Sensor otomatis data sensitif (NIK, NPWP, No. Rekening, Email) saat Export sesuai UU PDP">
+            <input type="checkbox" id="optMaskPiiExport" />
+            <span>🛡️ Sensor PII (UU PDP)</span>
+          </label>
+          <button id="toggleFocusBtn" type="button" class="btn btn-outline" title="Sembunyikan panel kiri agar preview & tabel selebar layar penuh">⤢ Layar Lebar</button>
+          <div id="exportActions" class="export-actions hidden">
+            <button id="saveCorrectionBtn" class="btn btn-success hidden">Simpan Koreksi</button>
+            <button id="copyTextBtn" class="btn btn-secondary">Salin Teks</button>
+            <button id="exportTxtBtn" class="btn btn-outline">.TXT</button>
+            <button id="exportCsvBtn" class="btn btn-outline">.CSV</button>
+            <button id="exportJsonBtn" class="btn btn-outline">.JSON</button>
+            <button id="exportXlsxBtn" class="btn btn-outline">.XLSX</button>
+            <button id="exportPdfBtn" class="btn btn-primary" title="Export Searchable PDF (bisa Ctrl+F &amp; copy teks langsung)">📄 .PDF</button>
+          </div>
+          <div id="batchExportActions" class="export-actions hidden">
+            <button id="exportBatchXlsxBtn" class="btn btn-primary">Export Gabungan .XLSX</button>
+            <button id="exportBatchJsonBtn" class="btn btn-outline">Export Gabungan .JSON</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="emptyState" class="empty-state hero-empty">
+        <div class="hero-icon-wrap">📄</div>
+        <h3>Workspace OCR 100% On-Premise</h3>
+        <p class="hero-sub">Ekstraksi teks, tabel, KTP, NPWP, Invoice, tanda tangan, materai &amp; QR Code langsung di server lokal Anda tanpa data keluar ke cloud.</p>
+
+        <div class="hero-steps">
+          <div class="hero-step-card">
+            <div class="hero-step-num">1</div>
+            <strong>Unggah Dokumen</strong>
+            <span>Tarik file ke panel kiri atau langsung ke area ini (JPG, PNG, TIFF, WebP, PDF Single/Batch).</span>
+          </div>
+          <div class="hero-step-card">
+            <div class="hero-step-num">2</div>
+            <strong>Auto-Deteksi &amp; Hybrid</strong>
+            <span>Pilih jenis dokumen atau aktifkan Auto-Deteksi + Hybrid Engine untuk akurasi maksimal.</span>
+          </div>
+          <div class="hero-step-card">
+            <div class="hero-step-num">3</div>
+            <strong>Verifikasi &amp; Export</strong>
+            <span>Tinjau hasil di PDF Viewer interaktif, edit metadata, simpan ke PostgreSQL, lalu export Excel/JSON/TXT.</span>
+          </div>
+        </div>
+
+        <div class="hero-feature-pills">
+          <span class="feature-pill">✨ Auto-Classify Class</span>
+          <span class="feature-pill">🪪 KTP &amp; NPWP</span>
+          <span class="feature-pill">🧾 Invoice &amp; Faktur Pajak</span>
+          <span class="feature-pill">✍️ Tanda Tangan &amp; Materai</span>
+          <span class="feature-pill">📱 QR Decoder</span>
+          <span class="feature-pill">🔒 100% Air-Gapped</span>
+        </div>
+      </div>
+
+      <!-- Real-Time Animated OCR Loading & Progress Card -->
+      <div id="ocrLoadingCard" class="ocr-loading-card hidden">
+        <div class="scanner-stage">
+          <div class="scanner-doc">
+            <div class="scanner-line-bar w-60"></div>
+            <div class="scanner-line-bar w-90"></div>
+            <div class="scanner-line-bar w-75"></div>
+            <div class="scanner-line-bar w-85"></div>
+            <div class="scanner-line-bar w-50"></div>
+            <div class="scanner-beam"></div>
+          </div>
+        </div>
+
+        <div class="loading-pct-row">
+          <span id="loadingPercentText" class="loading-pct">0%</span>
+          <span id="loadingElapsedText" class="loading-elapsed">0.0 dtk</span>
+        </div>
+
+        <div class="loading-bar-track">
+          <div id="loadingBarFill" class="loading-bar-fill" style="width: 4%;"></div>
+        </div>
+
+        <h3 id="loadingTitle" class="loading-title">Memproses Dokumen di Server Lokal...</h3>
+        <p id="loadingMessage" class="loading-message">Menyiapkan antrean pemrosesan OCR...</p>
+
+        <div id="loadingStepsList" class="loading-steps">
+          <div class="lstep active" data-lstep="1"><span class="lstep-dot">1</span><span>Baca &amp; Render Dokumen</span></div>
+          <div class="lstep" data-lstep="2"><span class="lstep-dot">2</span><span>Auto-Orientasi &amp; Preprocessing</span></div>
+          <div class="lstep" data-lstep="3"><span class="lstep-dot">3</span><span>Pembacaan Teks OCR (CPU)</span></div>
+          <div class="lstep" data-lstep="4"><span class="lstep-dot">4</span><span>Ekstraksi Metadata, TTD &amp; QR</span></div>
+          <div class="lstep" data-lstep="5"><span class="lstep-dot">5</span><span>Validasi &amp; Simpan PostgreSQL</span></div>
+        </div>
+      </div>
+
+      <!-- Single Result Container (also powers Full Batch Item Workspace!) -->
+      <div id="resultsContainer" class="results-container hidden">
+        <!-- Batch Document Switcher Bar (shown when inspecting a Batch item with full Single-File features) -->
+        <div id="batchWorkspaceBar" class="batch-ws-bar hidden">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;">
+            <button type="button" id="backToBatchListBtn" class="btn btn-outline btn-sm">← Kembali ke Daftar Batch</button>
+            <span id="batchWsPos" class="badge">Dokumen 1 / 1</span>
+            <strong id="batchWsTitle" style="font-size:13.5px;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px;"></strong>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button type="button" id="batchWsPrevBtn" class="btn btn-outline btn-sm">← Sebelumnya</button>
+            <button type="button" id="batchWsNextBtn" class="btn btn-primary btn-sm">Berikutnya →</button>
+          </div>
+        </div>
+
+        <!-- Guided 4-Step Workflow Bar: OCR -> Validasi -> Finalisasi -> Export -->
+        <div id="workflowBar" class="hidden" style="margin:0 0 12px 0;padding:12px 14px;border-radius:12px;background:#f8fafc;border:1px solid #cbd5e1;">
+          <div id="workflowStepsRow" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;"></div>
+          <div id="workflowValidationPanel" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;"></div>
+        </div>
+
+        <div id="pageNav" class="page-nav hidden">
+          <button id="prevPageBtn" class="btn btn-ghost btn-sm">← Sebelumnya</button>
+          <span id="pageIndicator">Halaman 1 / 1</span>
+          <button id="nextPageBtn" class="btn btn-ghost btn-sm">Berikutnya →</button>
+        </div>
+
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="text">Teks &amp; Preview</button>
+          <button class="tab-btn" data-tab="structured">Data Terstruktur (Editable)</button>
+          <button class="tab-btn" data-tab="json">JSON Mentah</button>
+        </div>
+
+        <div id="tab-text" class="tab-pane active">
+          <div class="split-view">
+            <div class="preview-box">
+              <div class="viewer-toolbar">
+                <div class="viewer-controls">
+                  <button type="button" class="btn-viewer" data-viewer="main" data-action="zoom-out" title="Perkecil">−</button>
+                  <span id="mainZoomLabel" class="zoom-label">Fit</span>
+                  <button type="button" class="btn-viewer" data-viewer="main" data-action="zoom-in" title="Perbesar">+</button>
+                  <button type="button" class="btn-viewer" data-viewer="main" data-action="fit" title="Pas Lebar">Fit</button>
+                  <button type="button" class="btn-viewer" data-viewer="main" data-action="actual" title="Ukuran Asli 100%">1:1</button>
+                  <button type="button" class="btn-viewer" data-viewer="main" data-action="rotate" title="Putar 90°">↻</button>
+                  <button type="button" class="btn-viewer" data-viewer="main" data-action="fullscreen" title="Layar Penuh">⛶</button>
+                  <button type="button" class="btn-viewer" data-viewer="main" data-action="loupe" title="Kaca Pembesar 2.5x (Magnifier)">🔍</button>
+                </div>
+                <label class="toggle-inline"><input type="checkbox" id="toggleBoxes" checked /><span>Box</span></label>
+              </div>
+              <div id="mainCanvasWrap" class="canvas-wrapper pdf-viewer-stage">
+                <canvas id="previewCanvas"></canvas>
+                <div id="canvasTooltip" class="canvas-tooltip hidden"></div>
+              </div>
+            </div>
+            <div class="text-box">
+              <div class="subbar">
+                <span>Teks Hasil Ekstraksi (Bisa Diedit)</span>
+                <span id="charCount" class="muted">0 karakter</span>
+              </div>
+              <textarea id="ocrTextArea" spellcheck="false"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-structured" class="tab-pane">
+          <div class="split-view structured-split">
+            <div class="preview-box">
+              <div class="viewer-toolbar">
+                <div class="viewer-controls">
+                  <button type="button" class="btn-viewer" data-viewer="structured" data-action="zoom-out" title="Perkecil">−</button>
+                  <span id="structuredZoomLabel" class="zoom-label">Fit</span>
+                  <button type="button" class="btn-viewer" data-viewer="structured" data-action="zoom-in" title="Perbesar">+</button>
+                  <button type="button" class="btn-viewer" data-viewer="structured" data-action="fit" title="Pas Lebar">Fit</button>
+                  <button type="button" class="btn-viewer" data-viewer="structured" data-action="actual" title="Ukuran Asli 100%">1:1</button>
+                  <button type="button" class="btn-viewer" data-viewer="structured" data-action="rotate" title="Putar 90°">↻</button>
+                  <button type="button" class="btn-viewer" data-viewer="structured" data-action="fullscreen" title="Layar Penuh">⛶</button>
+                  <button type="button" class="btn-viewer" data-viewer="structured" data-action="loupe" title="Kaca Pembesar 2.5x (Magnifier)">🔍</button>
+                </div>
+                <label class="toggle-inline"><input type="checkbox" id="toggleStructuredBoxes" checked /><span>Box</span></label>
+              </div>
+              <div id="structuredCanvasWrap" class="canvas-wrapper pdf-viewer-stage">
+                <canvas id="structuredCanvas"></canvas>
+                <div id="structuredTooltip" class="canvas-tooltip hidden"></div>
+              </div>
+              <div class="subbar" style="border-top:1px solid var(--border);">
+                <span>Kalimat Terdeteksi (Klik untuk salin)</span>
+                <span id="copyToast" class="copy-toast hidden">Tersalin!</span>
+              </div>
+              <div id="structuredLinesList" class="copy-lines-list"></div>
+            </div>
+            <div class="structured-right">
+              <div id="structuredContent" class="structured-content"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="tab-json" class="tab-pane">
+          <pre id="jsonPreview" class="json-preview"></pre>
+        </div>
+      </div>
+
+      <!-- Batch Result Container -->
+      <div id="batchResultsContainer" class="hidden">
+        <div id="batchSummaryBanner" class="batch-summary-header"></div>
+        <div id="batchKpiRow" class="batch-kpi-grid"></div>
+        <div class="batch-result-toolbar">
+          <input id="batchResultSearch" type="search" class="input-search" placeholder="🔍 Cari nama file dalam batch..." style="max-width:280px;" />
+          <span id="batchResultHint" class="muted" style="font-size:12.5px;">Klik thumbnail atau tombol <strong>Preview / Edit</strong> untuk melihat gambar &amp; koreksi data.</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:44px;">No</th>
+                <th style="width:68px;">Preview</th>
+                <th>Nama File</th>
+                <th>Status</th>
+                <th>Halaman</th>
+                <th>Akurasi</th>
+                <th>Waktu</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="batchTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- XL Preview & Edit Modal for Batch Items (with Document Image Preview + Zoom/Rotate + Prev/Next) -->
+  <div id="editModal" class="modal hidden">
+    <div class="modal-card modal-xl-preview">
+      <div class="modal-header">
+        <div>
+          <h3 id="editModalTitle">Edit Dokumen</h3>
+          <p id="editModalMeta" class="subtitle"></p>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span id="batchModalPos" class="badge hidden"></span>
+          <button type="button" id="batchModalPrevBtn" class="btn btn-outline btn-sm hidden">← Sebelumnya</button>
+          <button type="button" id="batchModalNextBtn" class="btn btn-outline btn-sm hidden">Berikutnya →</button>
+          <button id="closeEditModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+        </div>
+      </div>
+      <div class="modal-body modal-xl-body">
+        <div class="edit-modal-grid-xl">
+          <div class="preview-box-xl">
+            <div class="preview-toolbar-xl">
+              <span style="font-weight:700;font-size:13px;">Preview Dokumen</span>
+              <div class="preview-zoom-controls">
+                <button type="button" id="editZoomOut" class="btn btn-outline btn-xs" title="Perkecil">−</button>
+                <span id="editZoomLabel" class="preview-zoom-val">Fit</span>
+                <button type="button" id="editZoomIn" class="btn btn-outline btn-xs" title="Perbesar">+</button>
+                <button type="button" id="editZoomFit" class="btn btn-outline btn-xs" title="Sesuaikan Layar">Fit</button>
+                <button type="button" id="editZoom100" class="btn btn-outline btn-xs" title="Ukuran Asli 100%">100%</button>
+                <button type="button" id="editRotateBtn" class="btn btn-outline btn-xs" title="Putar 90°">↻ Putar</button>
+              </div>
+            </div>
+            <div class="preview-viewport-xl">
+              <img id="editModalPreviewImg" class="preview-img-xl hidden" alt="Preview dokumen" />
+              <div id="editModalNoImg" class="preview-empty-xl">
+                <div style="font-size:32px;opacity:0.7;margin-bottom:6px;">🖼️</div>
+                <div style="font-weight:600;color:#e2e8f0;">Memuat preview gambar...</div>
+              </div>
+            </div>
+          </div>
+          <div class="editor-col-xl">
+            <div class="editor-tabs-xl" id="editModalTabs">
+              <button type="button" class="editor-tab-btn active" data-etab="fields">Form Field (Mudah)</button>
+              <button type="button" class="editor-tab-btn" data-etab="json">Data Terstruktur (JSON)</button>
+              <button type="button" class="editor-tab-btn" data-etab="text">Teks Lengkap (OCR)</button>
+            </div>
+            <div id="editTabFields" class="editor-tab-pane">
+              <div id="editFieldsFormWrap" class="edit-fields-form"></div>
+            </div>
+            <div id="editTabJson" class="editor-tab-pane hidden">
+              <textarea id="editStructuredJson" class="edit-textarea edit-textarea-xl"></textarea>
+            </div>
+            <div id="editTabText" class="editor-tab-pane hidden">
+              <textarea id="editFullText" class="edit-textarea edit-textarea-xl"></textarea>
+            </div>
+            <div id="editModalMsg" class="alert-success hidden" style="margin:0 12px 10px;"></div>
+            <div id="editModalErr" class="alert-error hidden" style="margin:0 12px 10px;"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" style="flex-wrap:wrap;gap:10px;">
+        <div class="export-actions">
+          <button id="modalExpTxt" class="btn btn-outline btn-sm">.TXT</button>
+          <button id="modalExpJson" class="btn btn-outline btn-sm">.JSON</button>
+          <button id="modalExpXlsx" class="btn btn-outline btn-sm">.XLSX</button>
+          <button id="modalExpPdf" class="btn btn-outline btn-sm" title="Export Searchable PDF">📄 .PDF</button>
+        </div>
+        <button id="saveModalBtn" class="btn btn-primary">💾 Simpan Perubahan ke PostgreSQL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pre-OCR Quick Rotate & Crop Modal (Single File Image) -->
+  <div id="preOcrCropModal" class="modal hidden">
+    <div class="modal-card" style="width:94vw;max-width:980px;">
+      <div class="modal-header">
+        <div>
+          <h3>✂️ Putar &amp; Crop Gambar Sebelum OCR</h3>
+          <p class="subtitle">Tarik kotak pada area dokumen yang ingin dibaca OCR, atau putar 90° jika miring.</p>
+        </div>
+        <button type="button" id="closePreOcrModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+      </div>
+      <div class="modal-body" style="padding:14px 18px;">
+        <div class="preview-toolbar-xl" style="border:1px solid var(--border);border-radius:10px 10px 0 0;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="preOcrRotLeft" class="btn btn-outline btn-sm">↺ Putar Kiri 90°</button>
+            <button type="button" id="preOcrRotRight" class="btn btn-outline btn-sm">↻ Putar Kanan 90°</button>
+            <button type="button" id="preOcrResetCrop" class="btn btn-outline btn-sm">Reset Crop</button>
+          </div>
+          <span id="preOcrCropInfo" class="badge">Tarik mouse di gambar untuk memilih area crop</span>
+        </div>
+        <div class="preocr-canvas-wrap">
+          <canvas id="preOcrCanvas"></canvas>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="cancelPreOcrBtn" class="btn btn-outline">Batal</button>
+        <button type="button" id="applyPreOcrBtn" class="btn btn-primary">✅ Terapkan ke File</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Visual PDF Page Picker Modal -->
+  <div id="pdfPagePickerModal" class="modal hidden">
+    <div class="modal-card" style="width:94vw;max-width:1100px;max-height:90vh;display:flex;flex-direction:column;">
+      <div class="modal-header">
+        <div>
+          <h3>📄 Pilih Halaman PDF yang Akan Di-OCR</h3>
+          <p id="pdfPickerMeta" class="subtitle">Klik halaman yang ingin diproses OCR. Halaman yang tidak dipilih akan dilewati (lebih cepat).</p>
+        </div>
+        <button type="button" id="closePdfPickerModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+      </div>
+      <div class="modal-body" style="flex:1;min-height:0;overflow-y:auto;padding:14px 18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" id="pdfPickAllBtn" class="btn btn-outline btn-xs">Pilih Semua</button>
+            <button type="button" id="pdfPickNoneBtn" class="btn btn-outline btn-xs">Kosongkan</button>
+            <button type="button" id="pdfPickFirstBtn" class="btn btn-outline btn-xs">Hal 1 Saja</button>
+            <button type="button" id="pdfPickFirstLastBtn" class="btn btn-outline btn-xs">Hal Pertama &amp; Terakhir</button>
+          </div>
+          <span id="pdfPickerCountBadge" class="badge">0 halaman dipilih</span>
+        </div>
+        <div id="pdfPickerGrid" class="pdf-picker-grid"></div>
+      </div>
+      <div class="modal-footer">
+        <span id="pdfPickerRangePreview" class="muted" style="font-size:12.5px;">Rentang: Semua halaman</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="cancelPdfPickerBtn" class="btn btn-outline">Batal</button>
+          <button type="button" id="applyPdfPickerBtn" class="btn btn-primary">✅ Terapkan Pilihan Halaman</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- High-Res Single PDF Page Popup Lightbox -->
+  <div id="pdfPageZoomModal" class="modal hidden" style="z-index:1200;">
+    <div class="modal-card" style="width:94vw;max-width:1040px;height:92vh;max-height:92vh;display:flex;flex-direction:column;">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3 id="pdfZoomTitle" style="margin:0;">Preview Halaman 1</h3>
+          <button type="button" id="pdfZoomTogglePickBtn" class="btn btn-success btn-sm">✓ Terpilih</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" id="pdfZoomPrevBtn" class="btn btn-outline btn-sm">← Hal Sebelumnya</button>
+          <button type="button" id="pdfZoomNextBtn" class="btn btn-outline btn-sm">Hal Berikutnya →</button>
+          <button type="button" id="closePdfZoomModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+        </div>
+      </div>
+      <div class="modal-body" style="flex:1;min-height:0;overflow:auto;background:#1e293b;display:flex;align-items:flex-start;justify-content:center;padding:18px;">
+        <img id="pdfZoomImg" class="preview-img-xl hidden" alt="Preview halaman PDF" style="max-width:100%;" />
+        <div id="pdfZoomLoading" style="margin:auto;color:#e2e8f0;font-weight:600;">Memuat halaman resolusi tinggi...</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="globalToast" class="global-toast hidden"></div>
+  <script src="/static/app.js?v=20261216m"></script>
+</body>
+</html>

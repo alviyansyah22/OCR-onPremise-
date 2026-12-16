@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OCR Enterprise Cluster &amp; 3-Tier Control Plane</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-secondary: #334155;
+      --muted: #64748b;
+      --primary: #4f46e5;
+      --primary-hover: #4338ca;
+      --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      line-height: 1.5;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+    input, button, select, textarea {
+      font-family: inherit;
+      font-size: 13px;
+    }
+    code {
+      font-family: inherit;
+      font-weight: 600;
+      background: #eef2ff;
+      color: #3730a3;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 12px;
+    }
+
+    /* Topbar */
+    .topbar {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 14px 24px;
+      border-bottom: 1px solid #1e293b;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand h1 { margin: 0; font-size: 17.5px; font-weight: 700; letter-spacing: -0.01em; }
+    .brand-sub { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .wrap { max-width: 1200px; margin: 20px auto 44px; padding: 0 20px; }
+
+    /* Buttons */
+    .btn {
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      color: var(--text);
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+    }
+    .btn:hover { background: #f8fafc; border-color: #94a3b8; }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
+    .btn-dark { background: #1e293b; border-color: #334155; color: #e2e8f0; }
+    .btn-dark:hover { background: #334155; border-color: #475569; }
+    .btn-danger { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+    .btn-danger:hover { background: #fee2e2; border-color: #fca5a5; }
+    .btn-sm { height: 32px; padding: 0 11px; font-size: 12.5px; border-radius: 7px; }
+    .btn-icon { width: 34px; padding: 0; }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    .tab-btn {
+      padding: 9px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: #475569;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .tab-btn:hover { color: var(--text); border-color: var(--border-strong); }
+    .tab-btn.active {
+      background: #0f172a;
+      color: #fff;
+      border-color: #0f172a;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px 22px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+      margin-bottom: 16px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .card-title { margin: 0; font-size: 15.5px; font-weight: 700; color: var(--text); }
+    .card-sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+
+    /* 3-Tier Visual Topology Flow */
+    .topo-flow { display: grid; grid-template-columns: 1fr 50px 1fr 50px 1.35fr; gap: 8px; align-items: stretch; }
+    @media (max-width: 980px) {
+      .topo-flow { grid-template-columns: 1fr; }
+      .topo-arrow { transform: rotate(90deg); height: 28px; }
+    }
+    .tier-box {
+      border: 1.5px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .tier-box.tier-ok { border-color: #86efac; background: linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%); }
+    .tier-box.tier-off { border-color: #fecaca; background: linear-gradient(180deg, #fef2f2 0%, #ffffff 100%); }
+    .tier-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--primary); margin-bottom: 4px; }
+    .tier-name { font-size: 15px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+    .tier-url {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: #f1f5f9;
+      padding: 5px 10px;
+      border-radius: 7px;
+      display: inline-block;
+      margin: 8px 0 4px;
+      word-break: break-all;
+    }
+    .tier-meta { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.5; word-break: break-word; }
+    .topo-arrow { display: flex; flex-direction: column; align-items: center; justify-content: center; color: #6366f1; font-weight: 700; font-size: 20px; }
+    .topo-arrow span { font-size: 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; margin-top: 2px; }
+
+    .ocr-mini-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .ocr-mini {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Pills */
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .ok { background: #dcfce7; color: #166534; }
+    .off { background: #fee2e2; color: #991b1b; }
+    .warn { background: #fef3c7; color: #92400e; }
+
+    /* Uniform Inputs & Forms */
+    .input {
+      width: 100%;
+      height: 36px;
+      padding: 0 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+    }
+    .input::placeholder { color: #94a3b8; font-weight: 400; }
+
+    .tier-config-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .tier-config-item {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .tier-config-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+    .tier-config-hint { font-size: 12px; font-weight: 400; color: var(--muted); }
+    .tier-config-row {
+      display: grid;
+      grid-template-columns: 220px 1fr auto;
+      gap: 10px;
+      align-items: center;
+    }
+    .token-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: center;
+    }
+    .ocr-edit-head {
+      display: grid;
+      grid-template-columns: 200px 1fr 80px 124px;
+      gap: 10px;
+      padding: 0 12px 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .ocr-edit-row {
+      display: grid;
+      grid-template-columns: 200px 1fr 80px 124px;
+      gap: 10px;
+      align-items: center;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-soft);
+      margin-bottom: 8px;
+    }
+    .ocr-actions { display: flex; gap: 6px; justify-content: flex-end; }
+    .check-lbl {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .check-lbl input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+    @media (max-width: 780px) {
+      .tier-config-row, .ocr-edit-row { grid-template-columns: 1fr; }
+      .ocr-edit-head { display: none; }
+      .ocr-actions { justify-content: flex-start; }
+    }
+
+    /* KPIs & Tables */
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+    .kpi-lbl { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .kpi-val { font-size: 22px; font-weight: 700; margin-top: 5px; color: var(--text); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+    th { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); background: var(--surface-soft); }
+    .bar-bg { height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; min-width: 90px; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #4f46e5, #0ea5e9); }
+
+    .sync-box {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      display: none;
+    }
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: #0f172a;
+      color: #fff;
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
+      display: none;
+      z-index: 999;
+      max-width: 460px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>⚖️ OCR Enterprise Cluster &amp; 3-Tier Control Plane</h1>
+      <div class="brand-sub">100% Offline Monitoring &amp; Inter-Tier Routing • Auto-refresh setiap 3 detik</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-dark" onclick="reloadAll()">🔄 Refresh Semua</button>
+      <a class="btn btn-primary" href="/user">Buka Portal User →</a>
+      <a class="btn btn-dark" href="/admin">Admin CMS →</a>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="topo" onclick="switchTab('topo')">🌐 Topologi &amp; Monitor 3-Tier</button>
+      <button class="tab-btn" data-tab="config" onclick="switchTab('config')">🔗 Setting Relasi &amp; IP Antar-Tier</button>
+      <button class="tab-btn" data-tab="lb" onclick="switchTab('lb')">⚖️ Load Balancer Workers (workers.json)</button>
+    </div>
+
+    <!-- TAB 1: LIVE 3-TIER TOPOLOGY MONITORING -->
+    <div id="tab-topo" class="tab-panel active">
+      <div class="kpis">
+        <div class="kpi"><div class="kpi-lbl">Tier 1 — Frontend Server</div><div class="kpi-val" style="font-size:16px;" id="kpiFe">—</div></div>
+        <div class="kpi"><div class="kpi-lbl">Tier 2 — Backend Core API</div><div class="kpi-val" style="font-size:16px;" id="kpiBe">—</div></div>
+        <div class="kpi"><div class="kpi-lbl">Tier 3 — OCR Engine Online</div><div class="kpi-val" id="kpiOcr">—</div></div>
+        <div class="kpi"><div class="kpi-lbl">Monolith LB Worker Online</div><div class="kpi-val" id="kpiLbW">—</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">Peta Relasi &amp; Kesehatan Real-Time Antar-Tier</h2>
+            <div class="card-sub">Aliran trafik: <strong>Browser → Tier 1 Frontend → Tier 2 Backend Core &amp; DB → Tier 3 OCR Engine 1, 2, 3...</strong></div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="switchTab('config')">⚙️ Ubah IP &amp; Relasi Tier →</button>
+        </div>
+
+        <div class="topo-flow">
+          <div id="boxTier1" class="tier-box">
+            <div>
+              <div class="tier-tag">Tier 1 • Web UI &amp; Reverse Proxy</div>
+              <div class="tier-name" id="t1Name">Frontend Server</div>
+              <div id="t1Pill" class="pill warn">Memeriksa...</div>
+              <div><span class="tier-url" id="t1Url">—</span></div>
+            </div>
+            <div class="tier-meta" id="t1Meta">—</div>
+          </div>
+
+          <div class="topo-arrow">➜<span>/api/*</span></div>
+
+          <div id="boxTier2" class="tier-box">
+            <div>
+              <div class="tier-tag">Tier 2 • Core API, DB &amp; Workflow</div>
+              <div class="tier-name" id="t2Name">Backend Core API</div>
+              <div id="t2Pill" class="pill warn">Memeriksa...</div>
+              <div><span class="tier-url" id="t2Url">—</span></div>
+            </div>
+            <div class="tier-meta" id="t2Meta">—</div>
+          </div>
+
+          <div class="topo-arrow">➜<span>Round-Robin</span></div>
+
+          <div id="boxTier3" class="tier-box">
+            <div>
+              <div class="tier-tag">Tier 3 • Stateless OCR &amp; AI Workers</div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <div class="tier-name" style="margin:0;">OCR Engine Cluster</div>
+                <span id="t3Pill" class="pill warn">0 / 0</span>
+              </div>
+              <div id="t3NodesList" class="ocr-mini-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: INTER-TIER ROUTING & IP CONFIGURATOR -->
+    <div id="tab-config" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title">🔗 Konfigurasi Relasi &amp; Koneksi Antar-Tier (Live Hot-Reload)</h2>
+            <div class="card-sub">Atur IP/Port Frontend, Backend Core, dan daftar Server OCR Engine (1, 2, 3, dst.). Klik <strong>Simpan &amp; Sinkronkan Relasi</strong> untuk menerapkan tanpa restart.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn" onclick="resetConfigFromServer()">↺ Muat Ulang</button>
+            <button class="btn btn-primary" id="btnSaveTopo" onclick="saveTopology()">💾 Simpan &amp; Sinkronkan Relasi</button>
+          </div>
+        </div>
+
+        <div class="tier-config-list">
+          <div class="tier-config-item">
+            <div class="tier-config-label">
+              <span>🌐 Tier 1 — Frontend Server</span>
+              <span class="tier-config-hint">Portal User &amp; Admin CMS (meneruskan <code>/api/*</code> ke Tier 2)</span>
+            </div>
+            <div class="tier-config-row">
+              <input class="input" id="cfgFeName" type="text" placeholder="frontend-server-1" />
+              <input class="input" id="cfgFeUrl" type="text" placeholder="http://127.0.0.1:3000" />
+              <button class="btn" onclick="testSingle('frontend', document.getElementById('cfgFeUrl').value)">🧪 Test Koneksi</button>
+            </div>
+          </div>
+
+          <div class="tier-config-item">
+            <div class="tier-config-label">
+              <span>⚙️ Tier 2 — Backend Core API &amp; CMS</span>
+              <span class="tier-config-hint">Target proxy dari Frontend; mengirim dokumen ke Tier 3 OCR Engine</span>
+            </div>
+            <div class="tier-config-row">
+              <input class="input" id="cfgBeName" type="text" placeholder="backend-core-1" />
+              <input class="input" id="cfgBeUrl" type="text" placeholder="http://127.0.0.1:8010" />
+              <button class="btn" onclick="testSingle('backend', document.getElementById('cfgBeUrl').value)">🧪 Test Koneksi</button>
+            </div>
+          </div>
+
+          <div class="tier-config-item">
+            <div class="tier-config-label">
+              <span>🔐 Internal Auth Token</span>
+              <span class="tier-config-hint">Header <code>X-Internal-Token</code> untuk keamanan komunikasi Tier 1 ↔ Tier 2 ↔ Tier 3</span>
+            </div>
+            <div class="token-row">
+              <input class="input" id="cfgToken" type="password" placeholder="ocr-internal-3tier-secret-2026" autocomplete="off" />
+              <button class="btn" id="btnToggleTok" onclick="toggleTokenVisibility()">👁️ Tampilkan</button>
+            </div>
+          </div>
+        </div>
+
+        <div style="border-top:1px dashed var(--border-strong);padding-top:16px;">
+          <div class="card-head" style="margin-bottom:12px;">
+            <div>
+              <h3 class="card-title" style="font-size:14.5px;">🤖 Daftar Node Tier 3 — OCR Engine Service (<code>OCR_ENGINE_URLS</code>)</h3>
+              <div class="card-sub">Tambahkan IP Server 3, Server 4, Server 5, dst. Tier 2 otomatis membagi beban Round-Robin &amp; Failover ke seluruh node aktif.</div>
+            </div>
+            <button class="btn btn-primary btn-sm" onclick="addOcrNode()">+ Tambah OCR Engine Node</button>
+          </div>
+          <div class="ocr-edit-head">
+            <div>Nama Node</div>
+            <div>URL OCR Engine (IP &amp; Port)</div>
+            <div>Status</div>
+            <div style="text-align:right;">Aksi</div>
+          </div>
+          <div id="ocrEditContainer"></div>
+        </div>
+
+        <div id="syncResultBox" class="sync-box"></div>
+      </div>
+    </div>
+
+    <!-- TAB 3: MONOLITH LOAD BALANCER WORKERS -->
+    <div id="tab-lb" class="tab-panel">
+      <div class="kpis">
+        <div class="kpi"><div class="kpi-lbl">Worker Online</div><div class="kpi-val" id="kOnline">—</div></div>
+        <div class="kpi"><div class="kpi-lbl">Total Request Ditangani</div><div class="kpi-val" id="kReqs">—</div></div>
+        <div class="kpi"><div class="kpi-lbl">Sedang Diproses (Aktif)</div><div class="kpi-val" id="kAct">—</div></div>
+        <div class="kpi"><div class="kpi-lbl">Strategi Balancing</div><div class="kpi-val" style="font-size:17px;" id="kStrat">—</div></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h3 class="card-title">Status Node Worker (<code>loadbalancer/workers.json</code>)</h3>
+          <button class="btn btn-sm" onclick="reloadWorkers()">🔄 Reload workers.json</button>
+        </div>
+        <table>
+          <thead><tr><th>Node</th><th>Alamat Worker</th><th>Status</th><th>Aktif</th><th>Total Req</th><th>Porsi Beban</th><th>Avg Latency</th><th>Error</th></tr></thead>
+          <tbody id="tbWorkers"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let editOcrNodes = [];
+    let configInitialized = false;
+    let topoInFlight = false;
+    let workersInFlight = false;
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function toast(msg, isErr) {
+      const el = document.getElementById('toast');
+      el.style.background = isErr ? '#991b1b' : '#0f172a';
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { el.style.display = 'none'; }, 4200);
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+    }
+
+    function toggleTokenVisibility() {
+      const inp = document.getElementById('cfgToken');
+      const btn = document.getElementById('btnToggleTok');
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      btn.textContent = show ? '🙈 Sembunyikan' : '👁️ Tampilkan';
+    }
+
+    function renderOcrEditRows() {
+      const box = document.getElementById('ocrEditContainer');
+      if (!editOcrNodes.length) {
+        box.innerHTML = '<div style="font-size:13px;color:#64748b;padding:12px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;">Belum ada OCR Engine Node. Klik <strong>+ Tambah OCR Engine Node</strong> untuk mendaftarkan Server 3, 4, dst.</div>';
+        return;
+      }
+      box.innerHTML = editOcrNodes.map((n, i) => `
+        <div class="ocr-edit-row">
+          <input class="input" type="text" value="${esc(n.name)}" placeholder="ocr-engine-${i+1}" oninput="editOcrNodes[${i}].name=this.value" />
+          <input class="input" type="text" value="${esc(n.url)}" placeholder="http://192.168.1.${30+i}:8012" oninput="editOcrNodes[${i}].url=this.value" />
+          <label class="check-lbl">
+            <input type="checkbox" ${n.enabled !== false ? 'checked' : ''} onchange="editOcrNodes[${i}].enabled=this.checked" /> Aktif
+          </label>
+          <div class="ocr-actions">
+            <button class="btn btn-sm" onclick="testSingle('ocr_engine', editOcrNodes[${i}].url)">🧪 Test</button>
+            <button class="btn btn-danger btn-sm btn-icon" title="Hapus Node" onclick="removeOcrNode(${i})">✕</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function addOcrNode() {
+      const idx = editOcrNodes.length + 1;
+      editOcrNodes.push({ name: 'ocr-engine-' + idx, url: 'http://192.168.1.' + (29 + idx) + ':8012', enabled: true });
+      renderOcrEditRows();
+    }
+
+    function removeOcrNode(idx) {
+      editOcrNodes.splice(idx, 1);
+      renderOcrEditRows();
+    }
+
+    function isValidHttpUrl(u) {
+      return /^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(String(u || '').trim());
+    }
+
+    async function testSingle(tier, url) {
+      const cleanUrl = String(url || '').trim();
+      if (!isValidHttpUrl(cleanUrl)) {
+        toast('URL tidak valid. Harus diawali http:// atau https://', true);
+        return;
+      }
+      const tok = document.getElementById('cfgToken').value.trim();
+      toast('Menguji koneksi ke ' + cleanUrl + '...');
+      try {
+        const r = await fetch('/lb/topology/test-node', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tier, url: cleanUrl, internal_token: tok }),
+        });
+        const d = await r.json();
+        if (d.online) toast('✅ ONLINE: ' + cleanUrl + ' (' + d.latency_ms + ' ms)');
+        else toast('❌ OFFLINE: ' + cleanUrl + ' — ' + (d.detail || 'Tidak terjangkau'), true);
+      } catch (err) {
+        toast('Gagal menghubungi Control Plane: ' + err.message, true);
+      }
+    }
+
+    async function saveTopology() {
+      const feName = document.getElementById('cfgFeName').value.trim() || 'frontend-server-1';
+      const feUrl = document.getElementById('cfgFeUrl').value.trim().replace(/\/+$/, '');
+      const beName = document.getElementById('cfgBeName').value.trim() || 'backend-core-1';
+      const beUrl = document.getElementById('cfgBeUrl').value.trim().replace(/\/+$/, '');
+      const tok = document.getElementById('cfgToken').value.trim();
+
+      if (!isValidHttpUrl(feUrl)) {
+        toast('URL Tier 1 Frontend tidak valid (harus diawali http:// atau https://).', true);
+        return;
+      }
+      if (!isValidHttpUrl(beUrl)) {
+        toast('URL Tier 2 Backend Core tidak valid (harus diawali http:// atau https://).', true);
+        return;
+      }
+
+      const cleanedNodes = [];
+      const seen = new Set();
+      for (let i = 0; i < editOcrNodes.length; i++) {
+        const u = String(editOcrNodes[i].url || '').trim().replace(/\/+$/, '');
+        if (!u) continue;
+        if (!isValidHttpUrl(u)) {
+          toast(`URL OCR Engine #${i + 1} (${u}) tidak valid (harus diawali http:// atau https://).`, true);
+          return;
+        }
+        if (seen.has(u.toLowerCase())) {
+          toast(`URL OCR Engine duplikat ditemukan: ${u}`, true);
+          return;
+        }
+        seen.add(u.toLowerCase());
+        cleanedNodes.push({
+          name: String(editOcrNodes[i].name || ('ocr-engine-' + (i + 1))).trim(),
+          url: u,
+          enabled: editOcrNodes[i].enabled !== false,
+        });
+      }
+
+      const btn = document.getElementById('btnSaveTopo');
+      btn.disabled = true;
+      btn.textContent = '⏳ Menyimpan...';
+      try {
+        const payload = {
+          frontend: { name: feName, url: feUrl, enabled: true },
+          backend: { name: beName, url: beUrl, enabled: true },
+          internal_token: tok,
+          ocr_engines: cleanedNodes,
+        };
+        const r = await fetch('/lb/topology', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const d = await r.json();
+        if (r.ok) {
+          // Sync local form state with normalized server response
+          if (d.topology) {
+            document.getElementById('cfgFeName').value = d.topology.frontend.name;
+            document.getElementById('cfgFeUrl').value = d.topology.frontend.url;
+            document.getElementById('cfgBeName').value = d.topology.backend.name;
+            document.getElementById('cfgBeUrl').value = d.topology.backend.url;
+            document.getElementById('cfgToken').value = d.topology.internal_token;
+            editOcrNodes = (d.topology.ocr_engines || []).map(x => ({ name: x.name, url: x.url, enabled: x.enabled !== false }));
+            renderOcrEditRows();
+          }
+          const s = d.sync || {};
+          const box = document.getElementById('syncResultBox');
+          box.style.display = 'block';
+          box.innerHTML =
+            `<strong>Status Sinkronisasi Live:</strong> ` +
+            `<span style="margin-left:6px;">Frontend:</span> <span class="pill ${s.frontend?.ok ? 'ok' : 'warn'}">${esc(s.frontend?.detail || '—')}</span> ` +
+            `<span style="margin-left:8px;">Backend:</span> <span class="pill ${s.backend?.ok ? 'ok' : 'warn'}">${esc(s.backend?.detail || '—')}</span>`;
+          toast('✅ Relasi antar-tier berhasil disimpan & disinkronkan!');
+          refreshTopology();
+        } else {
+          toast('❌ ' + (d.detail || 'Gagal menyimpan konfigurasi topologi.'), true);
+        }
+      } catch (err) {
+        toast('Gagal menyimpan konfigurasi: ' + err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '💾 Simpan & Sinkronkan Relasi';
+      }
+    }
+
+    function resetConfigFromServer() {
+      configInitialized = false;
+      refreshTopology();
+      toast('Konfigurasi dimuat ulang dari server.');
+    }
+
+    async function refreshTopology() {
+      if (topoInFlight) return;
+      topoInFlight = true;
+      try {
+        const r = await fetch('/lb/topology');
+        if (!r.ok) return;
+        const t = await r.json();
+
+        if (!configInitialized) {
+          document.getElementById('cfgFeName').value = t.frontend.name || 'frontend-server-1';
+          document.getElementById('cfgFeUrl').value = t.frontend.url || 'http://127.0.0.1:3000';
+          document.getElementById('cfgBeName').value = t.backend.name || 'backend-core-1';
+          document.getElementById('cfgBeUrl').value = t.backend.url || 'http://127.0.0.1:8010';
+          document.getElementById('cfgToken').value = t.internal_token || '';
+          editOcrNodes = (t.ocr_engines || []).map(x => ({ name: x.name, url: x.url, enabled: x.enabled !== false }));
+          renderOcrEditRows();
+          configInitialized = true;
+        }
+
+        // Tier 1 Card
+        document.getElementById('kpiFe').innerHTML = t.frontend.online ? '<span class="pill ok">🟢 ONLINE</span>' : '<span class="pill off">🔴 OFFLINE</span>';
+        document.getElementById('boxTier1').className = 'tier-box ' + (t.frontend.online ? 'tier-ok' : 'tier-off');
+        document.getElementById('t1Name').textContent = t.frontend.name;
+        document.getElementById('t1Url').textContent = t.frontend.url;
+        document.getElementById('t1Pill').className = 'pill ' + (t.frontend.online ? 'ok' : 'off');
+        document.getElementById('t1Pill').textContent = t.frontend.online ? `🟢 ONLINE • ${t.frontend.latency_ms} ms` : '🔴 OFFLINE';
+        document.getElementById('t1Meta').textContent = t.frontend.online
+          ? `Target Backend: ${(t.frontend.info && t.frontend.info.backend_target) || t.backend.url}`
+          : (t.frontend.detail || 'Layanan Frontend belum dijalankan');
+
+        // Tier 2 Card
+        document.getElementById('kpiBe').innerHTML = t.backend.online ? '<span class="pill ok">🟢 ONLINE</span>' : '<span class="pill off">🔴 OFFLINE</span>';
+        document.getElementById('boxTier2').className = 'tier-box ' + (t.backend.online ? 'tier-ok' : 'tier-off');
+        document.getElementById('t2Name').textContent = t.backend.name;
+        document.getElementById('t2Url').textContent = t.backend.url;
+        document.getElementById('t2Pill').className = 'pill ' + (t.backend.online ? 'ok' : 'off');
+        document.getElementById('t2Pill').textContent = t.backend.online ? `🟢 ONLINE • ${t.backend.latency_ms} ms` : '🔴 OFFLINE';
+        const dbInfo = t.backend.info && t.backend.info.database ? `DB: ${t.backend.info.database.info} (${t.backend.info.database.connected ? 'OK' : 'Putus'})` : '';
+        document.getElementById('t2Meta').textContent = t.backend.online ? (dbInfo || 'Core API & PostgreSQL Siap') : (t.backend.detail || 'Layanan Backend belum dijalankan');
+
+        // Tier 3 OCR Engine Nodes
+        document.getElementById('kpiOcr').textContent = `${t.online_ocr_count} / ${t.total_ocr_count}`;
+        document.getElementById('boxTier3').className = 'tier-box ' + (t.online_ocr_count > 0 ? 'tier-ok' : 'tier-off');
+        document.getElementById('t3Pill').className = 'pill ' + (t.online_ocr_count > 0 ? 'ok' : 'off');
+        document.getElementById('t3Pill').textContent = `${t.online_ocr_count} / ${t.total_ocr_count} Online`;
+        document.getElementById('t3NodesList').innerHTML = (t.ocr_engines || []).map(n => `
+          <div class="ocr-mini">
+            <div>
+              <strong style="font-size:13px;">${esc(n.name)}</strong>
+              <div style="font-size:12px;color:#475569;">${esc(n.url)}</div>
+              ${n.online && n.info && n.info.engines ? `<div style="font-size:11.5px;color:#059669;">Engine: ${esc(n.info.engines.join(', '))}</div>` : ''}
+            </div>
+            <span class="pill ${n.online ? 'ok' : (n.enabled === false ? 'warn' : 'off')}">${n.online ? `🟢 ${n.latency_ms} ms` : (n.enabled === false ? '⏸ Nonaktif' : '🔴 OFFLINE')}</span>
+          </div>
+        `).join('') || '<div style="font-size:12.5px;color:#64748b;">Belum ada node OCR Engine dikonfigurasi.</div>';
+      } catch {
+      } finally {
+        topoInFlight = false;
+      }
+    }
+
+    async function refreshWorkers() {
+      if (workersInFlight) return;
+      workersInFlight = true;
+      try {
+        const r = await fetch('/lb/status');
+        if (!r.ok) return;
+        const d = await r.json();
+        document.getElementById('kpiLbW').textContent = `${d.online_workers} / ${d.total_workers}`;
+        document.getElementById('kOnline').textContent = `${d.online_workers} / ${d.total_workers}`;
+        document.getElementById('kReqs').textContent = d.total_requests;
+        document.getElementById('kAct').textContent = d.workers.reduce((a, w) => a + w.active_requests, 0);
+        document.getElementById('kStrat').textContent = d.strategy;
+        const tot = Math.max(1, d.total_requests);
+        document.getElementById('tbWorkers').innerHTML = d.workers.map(w => {
+          const pct = Math.round((w.total_requests / tot) * 100);
+          return `<tr>
+            <td><strong>${esc(w.name)}</strong></td>
+            <td>${esc(w.url)}</td>
+            <td><span class="pill ${w.healthy ? 'ok' : 'off'}">${w.healthy ? '🟢 ONLINE' : '🔴 OFFLINE'}</span>${w.last_error ? `<div style="font-size:11.5px;color:#b91c1c;margin-top:3px;">${esc(w.last_error.slice(0,90))}</div>` : ''}</td>
+            <td><strong>${w.active_requests}</strong></td>
+            <td>${w.total_requests}</td>
+            <td><div style="display:flex;align-items:center;gap:8px;"><div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div><span style="font-size:12px;">${pct}%</span></div></td>
+            <td>${w.avg_latency_ms} ms</td>
+            <td>${w.error_count}</td>
+          </tr>`;
+        }).join('');
+      } catch {
+      } finally {
+        workersInFlight = false;
+      }
+    }
+
+    async function reloadWorkers() { await fetch('/lb/reload', { method: 'POST' }); toast('workers.json dimuat ulang!'); refreshWorkers(); }
+    function reloadAll() { refreshTopology(); refreshWorkers(); toast('Monitoring diperbarui!'); }
+
+    refreshTopology();
+    refreshWorkers();
+    setInterval(() => { refreshTopology(); refreshWorkers(); }, 3000);
+  </script>
+</body>
+</html>

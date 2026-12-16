@@ -273,26 +273,28 @@ def auto_orient_upright(image: np.ndarray) -> Tuple[np.ndarray, int]:
     full_up_0 = " ".join(str(b.get("text") or "") for b in blocks_0).upper()
     kw_hits_0 = sum(1 for kw in _DOC_READABLE_KEYWORDS if kw in full_up_0)
 
-    # Check if header keywords appear near the bottom OR footer keywords appear near the top (strong 180° upside-down clues!)
-    _FOOTER_CLUE_KEYWORDS = ("PHONE", "FAX", "TELP", "TERBILANG", "HORMAT KAMI", "BEKASI,", "JAKARTA,")
+    # Check if header keywords appear near the bottom OR true footer keywords appear near the top
+    # Note: Do NOT include PHONE/FAX/TELP here because company letterheads put Telp/Phone at the TOP!
+    _FOOTER_CLUE_KEYWORDS = ("TERBILANG", "HORMAT KAMI", "DITERIMA OLEH", "MENGETAHUI")
     header_at_bottom = False
     footer_at_top = False
     for b in blocks_0:
         t_up = str(b.get("text") or "").upper()
         ys = [float(p[1]) for p in (b.get("box") or [[0, 0]])]
         y_rel = (min(ys) + max(ys)) / (2.0 * max(1, thumb.shape[0]))
-        if any(hk in t_up for hk in _TOP_HEADER_KEYWORDS) and y_rel >= 0.62:
+        if any(hk in t_up for hk in _TOP_HEADER_KEYWORDS) and y_rel >= 0.72:
             header_at_bottom = True
-        if any(fk in t_up for fk in _FOOTER_CLUE_KEYWORDS) and y_rel <= 0.22:
+        if any(fk in t_up for fk in _FOOTER_CLUE_KEYWORDS) and y_rel <= 0.18:
             footer_at_top = True
 
-    if avg_conf_0 < 0.78 or kw_hits_0 < 2 or header_at_bottom or footer_at_top:
+    # Never flip 180° if already clearly readable upright (high confidence + readable keywords)
+    already_upright = avg_conf_0 >= 0.84 and kw_hits_0 >= 2 and not header_at_bottom
+    if not already_upright and (avg_conf_0 < 0.78 or kw_hits_0 < 2 or header_at_bottom or footer_at_top):
         cand_180 = _rotate_90_multiples(thumb, 180)
         blks_180 = paddle.predict(cand_180)
         score_180 = _score_orientation(blks_180, cand_180.shape[0])
-        # Bonus if rotating 180° moves footer clues to the bottom where they belong
         if footer_at_top:
-            score_180 += 10.0
+            score_180 += 6.0
         min_margin = 5.0 if (header_at_bottom or footer_at_top) else 12.0
         if score_180 > score_0 + min_margin:
             return _rotate_90_multiples(image, 180), 180

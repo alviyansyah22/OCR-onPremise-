@@ -139,6 +139,11 @@
           <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
           <span class="nav-label">Audit Log</span>
         </button>
+        <a href="/lb/dashboard" target="_blank" rel="noopener noreferrer" class="cms-nav-item" style="text-decoration:none;" title="Cluster & 3-Tier Control Plane (/lb/dashboard)">
+          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="6" rx="1.5"/><rect x="2" y="15" width="20" height="6" rx="1.5"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/><path d="M12 9v6"/></svg></span>
+          <span class="nav-label">Cluster &amp; 3-Tier</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;opacity:0.65;"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        </a>
       </nav>
 
       <div class="cms-sidebar-footer">
@@ -826,6 +831,51 @@
             <div class="mt-md" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
               <button id="testLlmConnBtn" type="button" class="btn btn-outline">🔍 Test Koneksi Local LLM</button>
               <button id="saveLlmBtn" type="button" class="btn btn-primary">💾 Simpan Pengaturan Local LLM</button>
+            </div>
+          </div>
+
+          <!-- Optional Cloud Gemini Vision AI Engine Panel -->
+          <div class="panel mt-lg" style="border:1px solid #c4b5fd;background:linear-gradient(135deg,#faf5ff 0%,#ffffff 55%,#f0f9ff 100%);">
+            <div class="toolbar" style="margin-bottom:8px;">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <h2 class="panel-title" style="margin:0;">💎 Gemini Vision AI Engine (Cloud Opsional)</h2>
+                  <span id="geminiStatusBadge" class="badge">🔒 Nonaktif (Mode 100% Offline)</span>
+                </div>
+                <p class="subtitle" style="margin:3px 0 0 0;">Tambahkan opsi <strong>Gemini AI</strong> sebagai pilihan engine ke-4 di Portal User (selain PaddleOCR, Tesseract, Hybrid) untuk dokumen tulisan tangan ekstrem atau scan sangat rusak. <em>Biarkan nonaktif untuk lingkungan Air-Gapped / 100% Offline.</em></p>
+              </div>
+            </div>
+
+            <div class="settings-grid mt-md">
+              <label class="perm-check" style="grid-column:1/-1;background:#fff;">
+                <input id="setGeminiEnabled" type="checkbox" />
+                <span><strong>Aktifkan Engine Gemini Vision AI di Portal User</strong><br/><span class="muted" style="font-size:11.5px;">Membutuhkan koneksi internet &amp; Gemini API Key. Gambar halaman dikirim ke Google Gemini API hanya ketika user memilih engine Gemini.</span></span>
+              </label>
+              <div class="input-group">
+                <label for="setGeminiApiKey">Gemini API Key <span id="geminiKeyHint" class="muted" style="font-weight:500;"></span></label>
+                <input id="setGeminiApiKey" type="password" placeholder="AIzaSy... (kosongkan jika tidak mengubah key tersimpan)" />
+              </div>
+              <div class="input-group">
+                <label for="setGeminiModel">Model Gemini Vision</label>
+                <select id="setGeminiModel" class="input-select">
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Rekomendasi — Terbaru &amp; Cepat)</option>
+                  <option value="gemini-3.5-flash">gemini-3.5-flash (Seimbang)</option>
+                  <option value="gemini-3.5-pro">gemini-3.5-pro (Akurasi Maksimal)</option>
+                  <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                  <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+                  <option value="__custom__">✏️ Ketik Nama Model Lain...</option>
+                </select>
+                <input id="setGeminiModelCustom" type="text" class="hidden" placeholder="Ketik ID model Gemini (mis. gemini-3.5-flash-lite)" style="margin-top:6px;" />
+              </div>
+              <div class="input-group">
+                <label for="setGeminiTimeout">Timeout Request (detik)</label>
+                <input id="setGeminiTimeout" type="number" min="10" max="180" value="60" />
+              </div>
+            </div>
+
+            <div class="mt-md" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+              <button id="testGeminiConnBtn" type="button" class="btn btn-outline">🧪 Test Koneksi Gemini</button>
+              <button id="saveGeminiBtn" type="button" class="btn btn-primary">💾 Simpan Pengaturan Gemini</button>
             </div>
           </div>
 
@@ -1816,6 +1866,6 @@
   </div>
 
   <div id="globalToast" class="global-toast hidden"></div>
-  <script src="/static/admin.js?v=20261216s"></script>
+  <script src="/static/admin.js?v=20261216v"></script>
 </body>
 </html>

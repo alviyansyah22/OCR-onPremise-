@@ -2264,6 +2264,35 @@ input[type="file"]::file-selector-button:hover {
   box-shadow: 0 3px 10px -2px rgba(79, 70, 229, 0.22);
 }
 
+.doc-chip.chip-gemini {
+  border-color: #c4b5fd;
+  background: linear-gradient(135deg, #f5f3ff 0%, #eff6ff 55%, #ecfeff 100%);
+}
+
+.doc-chip.chip-gemini:hover {
+  border-color: #8b5cf6;
+  background: linear-gradient(135deg, #ede9fe 0%, #dbeafe 55%, #cffafe 100%);
+}
+
+.doc-chip.chip-gemini.active {
+  border-color: #7c3aed;
+  background: linear-gradient(135deg, #ede9fe 0%, #e0e7ff 50%, #cffafe 100%);
+  box-shadow: 0 4px 14px -2px rgba(124, 58, 237, 0.32);
+}
+
+.gemini-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: linear-gradient(135deg, #6366f1 0%, #06b6d4 100%);
+  color: #ffffff;
+  vertical-align: middle;
+}
+
 .check-item {
   display: inline-flex;
   align-items: center;

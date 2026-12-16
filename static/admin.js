@@ -232,7 +232,7 @@
     if (sec === "deliveries") loadDeliveriesAndAsync();
     if (sec === "webhooks") loadWebhooks();
     if (sec === "users") loadUsers();
-    if (sec === "settings") loadSystemSettings();
+    if (sec === "settings") { loadSystemSettings(); loadGeminiSettings(); }
     if (sec === "enterprise") loadEnterpriseHub();
     if (sec === "apikeys") loadApiKeys();
     if (sec === "audit") loadAuditLogs();
@@ -240,7 +240,7 @@
 
   document.getElementById("cmsNav").addEventListener("click", (e) => {
     const btn = e.target.closest(".cms-nav-item");
-    if (btn) switchSection(btn.dataset.section);
+    if (btn && btn.dataset.section) switchSection(btn.dataset.section);
   });
   document.getElementById("refreshCurrentBtn").addEventListener("click", () => loadSection(activeSection));
   document.getElementById("jumpLearningBtn").addEventListener("click", () => switchSection("learning"));
@@ -3670,7 +3670,7 @@
                   ${m.source_field && !ocrSources.some((sf) => sf.key === m.source_field) ? `<option value="${escapeHtml(m.source_field)}" selected>${escapeHtml(m.source_field)}</option>` : ""}
                 </select>
                 <span style="text-align:center;color:#6366f1;font-weight:800;">→</span>
-                <input type="text" list="${dlColsId}" class="wf-map-tgt" value="${escapeHtml(m.target_column || "")}" placeholder="kolom_db_target" style="padding:5px 7px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;font-family:var(--font-mono);" />
+                <input type="text" class="wf-map-tgt" value="${escapeHtml(m.target_column || "")}" placeholder="kolom_db_target" style="padding:5px 7px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;font-family:var(--font-mono);" />
                 <select class="wf-map-tr input-select" style="font-size:11.5px;padding:5px 6px;">
                   <option value="text" ${(m.transform || "text") === "text" ? "selected" : ""}>Teks (String)</option>
                   <option value="number" ${m.transform === "number" ? "selected" : ""}>Angka (Decimal)</option>
@@ -3704,8 +3704,7 @@
             </div>
             <div>
               <label style="font-size:11px;font-weight:700;color:#475569;display:block;margin-bottom:3px;">Nama Tabel Target</label>
-              <input type="text" list="${dlTblsId}" class="wf-dest-table" value="${escapeHtml(d.table_name || "ocr_exported_documents")}" placeholder="tr_invoices" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;font-family:var(--font-mono);" />
-              <datalist id="${dlTblsId}">${inspectedTables.map((t) => `<option value="${escapeHtml(t)}"></option>`).join("")}</datalist>
+              <input type="text" class="wf-dest-table" value="${escapeHtml(d.table_name || "ocr_exported_documents")}" placeholder="tr_invoices" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;font-family:var(--font-mono);" />
             </div>
           </div>
 
@@ -3719,8 +3718,7 @@
             </div>
             <div>
               <label style="font-size:11px;font-weight:700;color:#475569;display:block;margin-bottom:3px;">Kolom Kunci Upsert / Primary Key (opsional)</label>
-              <input type="text" list="${dlColsId}" class="wf-dest-conflict" value="${escapeHtml(d.conflict_column || "")}" placeholder="Contoh: inv_no atau document_id" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;font-family:var(--font-mono);" />
-              <datalist id="${dlColsId}">${inspectedCols.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.data_type)}</option>`).join("")}</datalist>
+              <input type="text" class="wf-dest-conflict" value="${escapeHtml(d.conflict_column || "")}" placeholder="Contoh: inv_no atau document_id" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;font-family:var(--font-mono);" />
             </div>
             <label class="check-item" style="font-size:12px;padding-bottom:6px;">
               <input type="checkbox" class="wf-dest-autocreate" ${d.auto_create_table !== false ? "checked" : ""} />
@@ -4894,6 +4892,95 @@
       box.innerHTML = (d.matches || []).length
         ? d.matches.map((m) => `<span class="badge badge-ok" style="margin-right:4px;">${escapeHtml(m.word)} (${m.similarity_pct}%)</span>`).join("")
         : `<span class="muted">Tidak ada kecocokan ≥ 55% di kamus lokal.</span>`;
+    }
+  });
+
+  // ==================== GEMINI VISION AI ENGINE SETTINGS ====================
+  async function loadGeminiSettings() {
+    try {
+      const res = await apiFetch("/api/admin/gemini/config");
+      const g = await res.json();
+      const cb = document.getElementById("setGeminiEnabled");
+      const mdl = document.getElementById("setGeminiModel");
+      const mdlCustom = document.getElementById("setGeminiModelCustom");
+      const to = document.getElementById("setGeminiTimeout");
+      const hint = document.getElementById("geminiKeyHint");
+      const badge = document.getElementById("geminiStatusBadge");
+      if (cb) cb.checked = Boolean(g.enabled);
+      if (mdl && g.model) {
+        const hasOpt = Array.from(mdl.options).some((o) => o.value === g.model);
+        if (hasOpt) {
+          mdl.value = g.model;
+          mdlCustom?.classList.add("hidden");
+        } else {
+          mdl.value = "__custom__";
+          if (mdlCustom) { mdlCustom.value = g.model; mdlCustom.classList.remove("hidden"); }
+        }
+      }
+      if (to && g.timeout_seconds) to.value = g.timeout_seconds;
+      if (hint) hint.textContent = g.has_api_key ? `(Tersimpan: ${g.api_key_masked})` : "(Belum diisi)";
+      if (badge) {
+        badge.className = `badge ${g.ready ? "badge-ok" : (g.enabled ? "badge-warn" : "")}`;
+        badge.textContent = g.ready
+          ? `✨ Aktif (${g.model})`
+          : (g.enabled ? "⚠️ Aktif tapi API Key kosong" : "🔒 Nonaktif (Mode 100% Offline)");
+      }
+    } catch {}
+  }
+
+  document.getElementById("setGeminiModel")?.addEventListener("change", (e) => {
+    const customInp = document.getElementById("setGeminiModelCustom");
+    if (!customInp) return;
+    if (e.target.value === "__custom__") {
+      customInp.classList.remove("hidden");
+      customInp.focus();
+    } else {
+      customInp.classList.add("hidden");
+    }
+  });
+
+  function readGeminiForm() {
+    const selVal = document.getElementById("setGeminiModel")?.value || "gemini-3.5-flash-lite";
+    const customVal = (document.getElementById("setGeminiModelCustom")?.value || "").trim();
+    const effModel = selVal === "__custom__" ? (customVal || "gemini-3.5-flash-lite") : selVal;
+    return {
+      gemini_enabled: Boolean(document.getElementById("setGeminiEnabled")?.checked),
+      gemini_api_key: (document.getElementById("setGeminiApiKey")?.value || "").trim(),
+      gemini_model: effModel,
+      gemini_timeout_seconds: Number(document.getElementById("setGeminiTimeout")?.value || 60),
+    };
+  }
+
+  document.getElementById("saveGeminiBtn")?.addEventListener("click", async () => {
+    const res = await apiFetch("/api/admin/gemini/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(readGeminiForm()),
+    });
+    if (res.ok) {
+      document.getElementById("setGeminiApiKey").value = "";
+      showToast("Pengaturan Gemini Vision AI berhasil disimpan!", "success");
+      loadGeminiSettings();
+    } else {
+      showToast("Gagal menyimpan pengaturan Gemini.", "error");
+    }
+  });
+
+  document.getElementById("testGeminiConnBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("testGeminiConnBtn");
+    btn.disabled = true;
+    btn.textContent = "⏳ Menguji...";
+    try {
+      const res = await apiFetch("/api/admin/gemini/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(readGeminiForm()),
+      });
+      const d = await res.json();
+      showToast(d.detail || (d.ok ? "Koneksi Gemini sukses!" : "Koneksi Gemini gagal."), d.ok ? "success" : "error", 5000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "🧪 Test Koneksi Gemini";
     }
   });
 

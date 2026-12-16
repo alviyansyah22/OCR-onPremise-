@@ -129,6 +129,7 @@ from app.export_dispatcher import (
     retry_export_delivery,
     test_export_destination,
 )
+from app.gemini_ocr import get_gemini_config, run_gemini_page_ocr, test_gemini_connection
 from app.imap_watcher import get_imap_status, poll_imap_once, test_imap_connection
 from app.ldap_auth import authenticate_via_ldap, get_ldap_config, test_ldap_connection
 from app.licensing import (
@@ -830,6 +831,65 @@ def _process_single_file_bytes(
                 page_entry["preview_base64"] = _encode_preview_jpeg(processed_img)
             pages_output.append(page_entry)
         used_engine_key = "hybrid"
+    elif normalized_engine == "gemini":
+        gem_opts = PreprocessOptions(
+            auto_orient=bool(auto_orient) if auto_orient is not None else False,
+            auto_crop=opts.auto_crop,
+            remove_shadow=opts.remove_shadow,
+            denoise=opts.denoise,
+            enhance_contrast=opts.enhance_contrast,
+            sharpen=opts.sharpen,
+            deskew=False,
+            binarize=opts.binarize,
+            grayscale=opts.grayscale,
+            remove_lines=opts.remove_lines,
+            handwriting_mode=opts.handwriting_mode,
+            max_side=opts.max_side,
+            min_side=opts.min_side,
+        )
+        for idx, raw_img in enumerate(images, start=1):
+            p_base = 18 + int(((idx - 1) / num_imgs) * 64)
+            p_mid = 18 + int(((idx - 0.55) / num_imgs) * 64)
+            p_end = 18 + int(((idx - 0.15) / num_imgs) * 64)
+            _report(p_base, 2, f"Preprocessing — Halaman {idx}/{num_imgs}...")
+            processed_img, pre_meta = preprocess_image(raw_img, gem_opts)
+            _report(p_mid, 3, f"Menjalankan Gemini Vision AI — Hal. {idx}/{num_imgs}...")
+            gem = run_gemini_page_ocr(processed_img, doc_type=doc_type)
+            used_engine_name = gem["engine_name"]
+            full_text = gem["full_text"]
+            blocks = gem["blocks"]
+            _report(p_end, 4, f"Menyusun Metadata Full Gemini AI — Hal. {idx}/{num_imgs}...")
+            eff_gem_type = (
+                gem.get("detected_doc_type")
+                if (doc_type or "").strip().lower() == "auto" and gem.get("detected_doc_type")
+                else (doc_type or "general").strip().lower()
+            )
+            structured = {
+                "document_type": eff_gem_type,
+                "fields": dict(gem.get("fields") or {}),
+                "items": list(gem.get("items") or []),
+                "source": "gemini_vision_full",
+            }
+            full_text, structured, applied_learning = apply_approved_learning(eff_gem_type, full_text, structured)
+            spell_corrections = []
+            visual_elements = detect_visual_elements(processed_img, blocks, doc_type=eff_gem_type)
+            page_entry = {
+                "page": idx,
+                "width": int(processed_img.shape[1]),
+                "height": int(processed_img.shape[0]),
+                "preprocessing": pre_meta,
+                "full_text": full_text,
+                "avg_confidence": gem["avg_confidence"],
+                "blocks": blocks,
+                "structured": structured,
+                "visual_elements": visual_elements,
+                "applied_learning": applied_learning,
+                "spell_corrections": spell_corrections,
+            }
+            if include_preview:
+                page_entry["preview_base64"] = _encode_preview_jpeg(processed_img)
+            pages_output.append(page_entry)
+        used_engine_key = "gemini"
     else:
         engine = get_ocr_engine(normalized_engine)
         used_engine_key = engine.engine_key
@@ -904,28 +964,33 @@ def _process_single_file_bytes(
         combined_text = "\n\n".join(p.get("full_text", "") for p in pages_output if p.get("full_text"))
 
         if (doc_type or "").strip().lower() == "auto":
-            resolved_doc_type = auto_classify_document(combined_text or p0.get("full_text", ""), "auto")
-            if resolved_doc_type != "general" and not p0.get("structured", {}).get("template_name"):
-                for p in pages_output:
-                    p["structured"] = parse_document(resolved_doc_type, p.get("blocks", []))
-                    # Re-apply [Auto-Learn] Zonal/Spatial templates now that resolved_doc_type is known!
-                    auto_tpl = resolve_template(
-                        p.get("full_text", ""), template_id, doc_type=resolved_doc_type
-                    )
-                    if auto_tpl and str(auto_tpl.get("name") or "").startswith("[Auto-Learn]"):
-                        p["structured"], _ = apply_auto_learned_template_merge(
-                            None,
-                            p.get("blocks", []),
-                            p["structured"],
-                            auto_tpl,
-                            engine_key=used_engine_key,
-                            page_num=int(p.get("page") or 1),
-                            page_width=p.get("width"),
-                            page_height=p.get("height"),
+            if used_engine_key == "gemini":
+                gem_dt = str((p0.get("structured") or {}).get("document_type") or "").strip().lower()
+                resolved_doc_type = gem_dt if (gem_dt and gem_dt != "auto") else auto_classify_document(combined_text or p0.get("full_text", ""), "auto")
+                # Keep 100% Gemini-extracted structured fields intact (do NOT overwrite with local regex parser!)
+            else:
+                resolved_doc_type = auto_classify_document(combined_text or p0.get("full_text", ""), "auto")
+                if resolved_doc_type != "general" and not p0.get("structured", {}).get("template_name"):
+                    for p in pages_output:
+                        p["structured"] = parse_document(resolved_doc_type, p.get("blocks", []))
+                        # Re-apply [Auto-Learn] Zonal/Spatial templates now that resolved_doc_type is known!
+                        auto_tpl = resolve_template(
+                            p.get("full_text", ""), template_id, doc_type=resolved_doc_type
                         )
-                    p["full_text"], p["structured"], p["applied_learning"] = apply_approved_learning(
-                        resolved_doc_type, p["full_text"], p["structured"]
-                    )
+                        if auto_tpl and str(auto_tpl.get("name") or "").startswith("[Auto-Learn]"):
+                            p["structured"], _ = apply_auto_learned_template_merge(
+                                None,
+                                p.get("blocks", []),
+                                p["structured"],
+                                auto_tpl,
+                                engine_key=used_engine_key,
+                                page_num=int(p.get("page") or 1),
+                                page_width=p.get("width"),
+                                page_height=p.get("height"),
+                            )
+                        p["full_text"], p["structured"], p["applied_learning"] = apply_approved_learning(
+                            resolved_doc_type, p["full_text"], p["structured"]
+                        )
 
         # Multi-page document merge (e.g. 2-page Invoice where Header is on Page 1 and Subtotal/PPN/Grand Total are on Page 2!)
         if len(pages_output) > 1 and isinstance((p0.get("structured") or {}).get("fields"), dict):
@@ -1033,12 +1098,24 @@ def serve_admin_cms(subpath: str = "") -> FileResponse:
 @app.get("/api/health")
 def health_check() -> Dict[str, Any]:
     engines = list_available_engines()
+    gem_cfg = get_gemini_config()
+    if gem_cfg.get("ready"):
+        engines.append(
+            {
+                "key": "gemini",
+                "name": f"Gemini Vision AI ({gem_cfg['model']})",
+                "available": True,
+                "mode": "cloud-optional",
+            }
+        )
     db_ok, db_info = check_db_health()
     settings = get_system_settings()
     return {
         "status": "ok",
         "engine": engines[0]["name"] if engines else "PaddleOCR",
         "engines": engines,
+        "gemini_ready": bool(gem_cfg.get("ready")),
+        "gemini_model": gem_cfg.get("model", "gemini-2.5-flash"),
         "mode": "cpu-only / offline-ready",
         "database": {"connected": db_ok, "info": db_info},
         "auth_required": AUTH_REQUIRED,
@@ -4134,7 +4211,7 @@ def api_admin_imap_save(
     if payload.imap_mark_seen is not None:
         updates["imap_mark_seen"] = "true" if payload.imap_mark_seen else "false"
     if updates:
-        update_system_settings(updates, updated_by=admin.actor)
+        save_system_settings(updates, updated_by=admin.actor)
     write_audit_log(
         actor=admin.actor,
         auth_method=admin.auth_method,
@@ -4197,7 +4274,7 @@ def api_admin_ldap_save(
     if payload.ldap_default_department is not None:
         updates["ldap_default_department"] = payload.ldap_default_department.strip() or "Umum"
     if updates:
-        update_system_settings(updates, updated_by=admin.actor)
+        save_system_settings(updates, updated_by=admin.actor)
     write_audit_log(
         actor=admin.actor,
         auth_method=admin.auth_method,
@@ -4241,7 +4318,7 @@ def api_admin_license_enforcement(
     payload: LicenseEnforcementRequest,
     admin: AuthContext = Depends(require_admin),
 ) -> Dict[str, Any]:
-    update_system_settings(
+    save_system_settings(
         {"license_enforce_strict": "true" if payload.enforce_strict else "false"},
         updated_by=admin.actor,
     )
@@ -4323,7 +4400,7 @@ def api_admin_license_activate(
     check = verify_license_key(key)
     if key and not check.get("valid"):
         raise HTTPException(status_code=400, detail=check.get("detail") or "License Key tidak valid.")
-    update_system_settings({"offline_license_key": key}, updated_by=admin.actor)
+    save_system_settings({"offline_license_key": key}, updated_by=admin.actor)
     write_audit_log(
         actor=admin.actor,
         auth_method=admin.auth_method,
@@ -4490,3 +4567,55 @@ def api_admin_vocab_test_fuzzy(
     from app.smart_idp import test_fuzzy_vocabulary_match
 
     return test_fuzzy_vocabulary_match(payload.query)
+
+
+# ---------------------------------------------------------------------------
+# 8. Optional Gemini Vision AI Engine Settings & Test Endpoints
+# ---------------------------------------------------------------------------
+
+
+class GeminiSettingsRequest(BaseModel):
+    gemini_enabled: Optional[bool] = None
+    gemini_api_key: Optional[str] = None
+    gemini_model: Optional[str] = None
+    gemini_timeout_seconds: Optional[int] = None
+
+
+@app.get("/api/admin/gemini/config")
+def api_admin_gemini_config(_admin: AuthContext = Depends(require_admin)) -> Dict[str, Any]:
+    return get_gemini_config(include_secret=False)
+
+
+@app.post("/api/admin/gemini/settings")
+def api_admin_gemini_save(
+    payload: GeminiSettingsRequest,
+    admin: AuthContext = Depends(require_admin),
+) -> Dict[str, Any]:
+    updates: Dict[str, Any] = {}
+    if payload.gemini_enabled is not None:
+        updates["gemini_enabled"] = "true" if payload.gemini_enabled else "false"
+    if payload.gemini_api_key is not None and payload.gemini_api_key.strip() != "":
+        updates["gemini_api_key"] = payload.gemini_api_key.strip()
+    if payload.gemini_model is not None and payload.gemini_model.strip():
+        updates["gemini_model"] = payload.gemini_model.strip()
+    if payload.gemini_timeout_seconds is not None:
+        updates["gemini_timeout_seconds"] = max(10, min(180, int(payload.gemini_timeout_seconds)))
+    if updates:
+        save_system_settings(updates, updated_by=admin.actor)
+    write_audit_log(
+        actor=admin.actor,
+        auth_method=admin.auth_method,
+        action="gemini.settings_update",
+        resource_type="system_settings",
+        ip_address=admin.ip_address,
+        details={"enabled": updates.get("gemini_enabled"), "model": updates.get("gemini_model")},
+    )
+    return get_gemini_config(include_secret=False)
+
+
+@app.post("/api/admin/gemini/test")
+def api_admin_gemini_test(
+    payload: GeminiSettingsRequest,
+    _admin: AuthContext = Depends(require_admin),
+) -> Dict[str, Any]:
+    return test_gemini_connection(api_key=payload.gemini_api_key, model=payload.gemini_model)

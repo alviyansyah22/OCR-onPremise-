@@ -14,3 +14,5 @@ loadbalancer/results/
 *.pem
 *private*.key
 scripts/generate_license.py
+~$*.docx
+~$*.xlsx

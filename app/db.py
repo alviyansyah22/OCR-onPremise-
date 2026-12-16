@@ -1720,7 +1720,7 @@ def get_system_settings() -> Dict[str, Any]:
     if llm_trigger not in ("fallback", "always"):
         llm_trigger = "fallback"
 
-    return {
+    out: Dict[str, Any] = {
         "max_file_size_mb": _int_val("max_file_size_mb", MAX_FILE_SIZE_MB, 1, 500),
         "max_pdf_pages": _int_val("max_pdf_pages", MAX_PDF_PAGES, 1, 500),
         "pdf_render_dpi": _int_val("pdf_render_dpi", PDF_RENDER_DPI, 100, 300),
@@ -1746,6 +1746,11 @@ def get_system_settings() -> Dict[str, Any]:
         "llm_trigger_mode": llm_trigger,
         "llm_timeout_seconds": _int_val("llm_timeout_seconds", 25, 5, 120),
     }
+    # Preserve dynamic enterprise settings (gemini_*, imap_*, ldap_*, offline_license_key, license_enforce_strict, etc.)
+    for rk, rrow in rows.items():
+        if rk not in out:
+            out[rk] = rrow["value"]
+    return out
 
 
 def save_system_settings(updates: Dict[str, Any], updated_by: str) -> Dict[str, Any]:

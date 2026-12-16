@@ -216,6 +216,17 @@
         hybridChip.disabled = true;
         hybridChipDesc.textContent = "Membutuhkan Tesseract OCR terpasang";
       }
+      const gemChip = document.getElementById("geminiChip");
+      const gemDesc = document.getElementById("geminiChipDesc");
+      if (gemChip) {
+        if (data.gemini_ready) {
+          gemChip.classList.remove("hidden");
+          gemChip.disabled = false;
+          if (gemDesc) gemDesc.textContent = `Model ${data.gemini_model || "gemini-2.5-flash"} • Tulisan tangan & layout rumit`;
+        } else {
+          gemChip.classList.add("hidden");
+        }
+      }
       if (data.database && data.database.connected) {
         dbStatus.textContent = `DB: ${data.database.info}`;
         dbStatus.className = "status-pill status-ready";
@@ -1452,6 +1463,7 @@
     if (showBoxes) {
       ctx.lineWidth = Math.max(2, Math.round(img.width / 450));
       blocks.forEach((b) => {
+        if (!b.box || b.box.length < 4 || b.hide_box) return;
         drawPoly(
           b.box,
           b.confidence >= 0.85 ? "#16a34a" : "#f59e0b",
@@ -1678,7 +1690,8 @@
       const blocks = page.blocks || [];
       const hits = [];
       for (const b of blocks) {
-        if (!b.box || !b.text) continue;
+        if (!b.box || b.box.length < 4 || !b.text) continue;
+        if (b.hide_box && !b.has_real_box) continue;
         const xs = b.box.map((p) => p[0]);
         const ys = b.box.map((p) => p[1]);
         const bx1 = Math.min(...xs), bx2 = Math.max(...xs);
@@ -2059,13 +2072,18 @@
       const tbody = document.createElement("tbody");
 
       // Helper: find matching OCR blocks for a field value (for Highlight-Sync + Per-Field Confidence)
-      const findMatchingBlocksForValue = (valStr) => {
+      const findMatchingBlocksForValue = (valStr, fieldKey = "") => {
+        const blks = ((page && page.blocks) || []).filter((b) => b && b.box && b.has_real_box !== false);
+        if (fieldKey) {
+          const fkNorm = String(fieldKey).trim().toLowerCase();
+          const direct = blks.filter((b) => b.field_key && String(b.field_key).toLowerCase() === fkNorm);
+          if (direct.length) return direct;
+        }
         const clean = String(valStr || "").toLowerCase().replace(/[^a-z0-9]/g, "");
         if (clean.length < 2) return [];
-        const blks = (page && page.blocks) || [];
         const matched = [];
         for (const b of blks) {
-          if (!b.box || !b.text) continue;
+          if (!b.text) continue;
           const bt = String(b.text).toLowerCase().replace(/[^a-z0-9]/g, "");
           if (!bt) continue;
           if (bt === clean || (clean.length >= 3 && bt.includes(clean)) || (bt.length >= 3 && clean.includes(bt))) {
@@ -2077,7 +2095,7 @@
         const tokens = String(valStr || "").toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
         if (!tokens.length) return [];
         for (const b of blks) {
-          if (!b.box || !b.text) continue;
+          if (!b.text) continue;
           const btLower = String(b.text).toLowerCase();
           const hitCount = tokens.filter((t) => btLower.includes(t)).length;
           if (hitCount >= Math.min(2, tokens.length)) matched.push(b);
@@ -2141,7 +2159,7 @@
 
         // Feature 5: Per-Field Confidence Color Indicator (🟢 >=90% / 🟡 70-89% / 🔴 empty or <70%)
         const valText = String(v || "").trim();
-        const mBlocks = valText ? findMatchingBlocksForValue(valText) : [];
+        const mBlocks = valText ? findMatchingBlocksForValue(valText, k) : [];
         let fieldConf = null;
         if (winners && winners[k] && typeof winners[k].confidence === "number") {
           fieldConf = winners[k].confidence;
@@ -2181,7 +2199,7 @@
         // Feature 4: Interactive Highlight-Sync on focus/click (and clicking field label)!
         const triggerHighlightSync = () => {
           if (zonalTarget) return;
-          const hits = findMatchingBlocksForValue(inp.value);
+          const hits = findMatchingBlocksForValue(inp.value, k);
           highlightBlocksOnCanvas(hits, k.replace(/_/g, " ").toUpperCase());
         };
         inp.addEventListener("focus", triggerHighlightSync);

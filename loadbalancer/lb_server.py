@@ -14,6 +14,7 @@ Features:
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -37,6 +38,101 @@ from requests.adapters import HTTPAdapter
 LB_DIR = Path(__file__).resolve().parent
 load_dotenv(LB_DIR.parent / ".env")
 CONFIG_PATH = LB_DIR / "workers.json"
+TOPOLOGY_PATH = LB_DIR / "cluster_topology.json"
+DASHBOARD_HTML_PATH = LB_DIR / "dashboard.html"
+
+DEFAULT_TOPOLOGY: Dict[str, Any] = {
+    "frontend": {"name": "frontend-server-1", "url": "http://127.0.0.1:3000", "enabled": True},
+    "backend": {"name": "backend-core-1", "url": "http://127.0.0.1:8010", "enabled": True},
+    "internal_token": os.getenv("INTERNAL_OCR_TOKEN", "ocr-internal-3tier-secret-2026"),
+    "ocr_engines": [
+        {"name": "ocr-engine-1", "url": "http://127.0.0.1:8012", "enabled": True},
+        {"name": "ocr-engine-2", "url": "http://192.168.20.163:8012", "enabled": False},
+    ],
+}
+
+
+def _load_topology() -> Dict[str, Any]:
+    if not TOPOLOGY_PATH.is_file():
+        return json.loads(json.dumps(DEFAULT_TOPOLOGY))
+    try:
+        raw = json.loads(TOPOLOGY_PATH.read_text(encoding="utf-8"))
+        return {
+            "frontend": raw.get("frontend") or DEFAULT_TOPOLOGY["frontend"],
+            "backend": raw.get("backend") or DEFAULT_TOPOLOGY["backend"],
+            "internal_token": str(raw.get("internal_token") or DEFAULT_TOPOLOGY["internal_token"]),
+            "ocr_engines": list(raw.get("ocr_engines") or []),
+        }
+    except Exception:
+        return json.loads(json.dumps(DEFAULT_TOPOLOGY))
+
+
+def _save_topology(data: Dict[str, Any]) -> Dict[str, Any]:
+    fe_url = str((data.get("frontend") or {}).get("url") or "http://127.0.0.1:3000").strip().rstrip("/")
+    be_url = str((data.get("backend") or {}).get("url") or "http://127.0.0.1:8010").strip().rstrip("/")
+    if not fe_url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="URL Frontend Server harus diawali http:// atau https://")
+    if not be_url.startswith(("http://", "https://")):
+        raise HTTPException(status_code=400, detail="URL Backend Core API harus diawali http:// atau https://")
+
+    clean = {
+        "frontend": {
+            "name": str((data.get("frontend") or {}).get("name") or "frontend-server-1").strip(),
+            "url": fe_url,
+            "enabled": bool((data.get("frontend") or {}).get("enabled", True)),
+        },
+        "backend": {
+            "name": str((data.get("backend") or {}).get("name") or "backend-core-1").strip(),
+            "url": be_url,
+            "enabled": bool((data.get("backend") or {}).get("enabled", True)),
+        },
+        "internal_token": str(data.get("internal_token") or "ocr-internal-3tier-secret-2026").strip(),
+        "ocr_engines": [],
+    }
+    seen_urls: set[str] = set()
+    for i, item in enumerate(data.get("ocr_engines") or [], start=1):
+        if not isinstance(item, dict):
+            continue
+        u = str(item.get("url") or "").strip().rstrip("/")
+        if not u:
+            continue
+        if not u.startswith(("http://", "https://")):
+            raise HTTPException(status_code=400, detail=f"URL OCR Engine #{i} ({u}) harus diawali http:// atau https://")
+        if u.lower() in seen_urls:
+            continue
+        seen_urls.add(u.lower())
+        clean["ocr_engines"].append(
+            {
+                "name": str(item.get("name") or f"ocr-engine-{i}").strip(),
+                "url": u,
+                "enabled": bool(item.get("enabled", True)),
+            }
+        )
+    TOPOLOGY_PATH.write_text(json.dumps(clean, indent=2, ensure_ascii=False), encoding="utf-8")
+    return clean
+
+
+def _probe_tier_node(tier: str, url: str, token: str = "") -> Dict[str, Any]:
+    base = str(url or "").strip().rstrip("/")
+    if not base.startswith(("http://", "https://")):
+        return {"online": False, "latency_ms": 0, "detail": "URL harus diawali http:// atau https://"}
+    path = "/frontend/health" if tier == "frontend" else ("/api/health" if tier == "backend" else "/internal/health")
+    hdrs = {"X-Internal-Token": token} if (tier == "ocr_engine" and token) else {}
+    t0 = time.perf_counter()
+    try:
+        r = STATE.session.get(f"{base}{path}", headers=hdrs, timeout=2.5)
+        ms = round((time.perf_counter() - t0) * 1000, 1)
+        if r.status_code == 200:
+            info = {}
+            try:
+                info = r.json()
+            except Exception:
+                pass
+            return {"online": True, "latency_ms": ms, "info": info, "detail": "ONLINE"}
+        return {"online": False, "latency_ms": ms, "detail": f"HTTP {r.status_code}"}
+    except Exception as exc:
+        ms = round((time.perf_counter() - t0) * 1000, 1)
+        return {"online": False, "latency_ms": ms, "detail": str(exc)[:140]}
 
 LB_ADMIN_USER = os.getenv("LB_ADMIN_USER") or os.getenv("OCR_ADMIN_USERNAME", "admin")
 LB_ADMIN_PASS = os.getenv("LB_ADMIN_PASS") or os.getenv("OCR_ADMIN_PASSWORD", "Admin@1234")
@@ -282,96 +378,104 @@ def lb_reload(_admin: str = Depends(require_lb_admin)) -> Dict[str, Any]:
     return {"status": "reloaded", **lb_status(_admin)}
 
 
+@app.get("/lb/topology")
+def lb_get_topology(_admin: str = Depends(require_lb_admin)) -> Dict[str, Any]:
+    topo = _load_topology()
+    tok = topo.get("internal_token", "")
+    fe = topo["frontend"]
+    be = topo["backend"]
+    nodes = list(topo["ocr_engines"])
+
+    # Probe all tier nodes in parallel so total latency is bounded by a single timeout (~2.5s)
+    max_workers = max(2, min(12, 2 + len(nodes)))
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        f_fe = pool.submit(_probe_tier_node, "frontend", fe["url"], tok) if fe.get("enabled", True) else None
+        f_be = pool.submit(_probe_tier_node, "backend", be["url"], tok) if be.get("enabled", True) else None
+        f_ocrs = [
+            pool.submit(_probe_tier_node, "ocr_engine", n["url"], tok) if n.get("enabled", True) else None
+            for n in nodes
+        ]
+        fe_st = f_fe.result() if f_fe else {"online": False, "latency_ms": 0, "detail": "Nonaktif"}
+        be_st = f_be.result() if f_be else {"online": False, "latency_ms": 0, "detail": "Nonaktif"}
+        ocr_list = [
+            {**n, **(fut.result() if fut else {"online": False, "latency_ms": 0, "detail": "Nonaktif"})}
+            for n, fut in zip(nodes, f_ocrs)
+        ]
+
+    return {
+        "frontend": {**fe, **fe_st},
+        "backend": {**be, **be_st},
+        "internal_token": tok,
+        "ocr_engines": ocr_list,
+        "online_ocr_count": sum(1 for x in ocr_list if x.get("online")),
+        "total_ocr_count": len(ocr_list),
+    }
+
+
+def _push_tier_config(url: str, payload: Dict[str, Any], prev_tok: str, new_tok: str) -> requests.Response:
+    first_tok = prev_tok or new_tok
+    r = STATE.session.post(url, json=payload, headers={"X-Internal-Token": first_tok}, timeout=4)
+    if r.status_code == 403 and new_tok and new_tok != first_tok:
+        r = STATE.session.post(url, json=payload, headers={"X-Internal-Token": new_tok}, timeout=4)
+    return r
+
+
+@app.post("/lb/topology")
+async def lb_save_topology(request: Request, _admin: str = Depends(require_lb_admin)) -> Dict[str, Any]:
+    body = await request.json()
+    prev_tok = _load_topology().get("internal_token", "")
+    saved = _save_topology(body)
+    tok = saved["internal_token"]
+    sync_report: Dict[str, Any] = {}
+
+    fe_url = saved["frontend"]["url"]
+    be_url = saved["backend"]["url"]
+    if saved["frontend"].get("enabled", True) and fe_url:
+        try:
+            r = await asyncio.to_thread(
+                _push_tier_config,
+                f"{fe_url}/frontend/config",
+                {"backend_api_url": be_url, "internal_token": tok},
+                prev_tok,
+                tok,
+            )
+            sync_report["frontend"] = {"ok": r.status_code == 200, "detail": f"HTTP {r.status_code} → target {be_url}"}
+        except Exception as exc:
+            sync_report["frontend"] = {"ok": False, "detail": f"Tersimpan lokal (Frontend sedang offline: {str(exc)[:80]})"}
+
+    active_ocr_urls = [e["url"] for e in saved["ocr_engines"] if e.get("enabled", True)]
+    if saved["backend"].get("enabled", True) and be_url:
+        try:
+            r = await asyncio.to_thread(
+                _push_tier_config,
+                f"{be_url}/api/tier/config",
+                {"ocr_engine_urls": active_ocr_urls, "internal_token": tok},
+                prev_tok,
+                tok,
+            )
+            sync_report["backend"] = {"ok": r.status_code == 200, "detail": f"HTTP {r.status_code} → {len(active_ocr_urls)} OCR Engine aktif"}
+        except Exception as exc:
+            sync_report["backend"] = {"ok": False, "detail": f"Tersimpan lokal (Backend sedang offline: {str(exc)[:80]})"}
+
+    return {"status": "saved", "topology": saved, "sync": sync_report}
+
+
+@app.post("/lb/topology/test-node")
+async def lb_test_topology_node(request: Request, _admin: str = Depends(require_lb_admin)) -> Dict[str, Any]:
+    body = await request.json()
+    tier = str(body.get("tier") or "ocr_engine").strip().lower()
+    url = str(body.get("url") or "").strip()
+    token = str(body.get("internal_token") or _load_topology().get("internal_token") or "").strip()
+    return _probe_tier_node(tier, url, token)
+
+
 @app.get("/lb/dashboard", response_class=HTMLResponse)
 def lb_dashboard(_admin: str = Depends(require_lb_admin)) -> HTMLResponse:
-    html = """<!DOCTYPE html>
-<html lang="id">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>OCR Cluster Load Balancer Dashboard</title>
-  <style>
-    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f1f5f9;color:#0f172a;margin:0;padding:24px;}
-    .wrap{max-width:980px;margin:0 auto;}
-    .head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:18px;}
-    .card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px;box-shadow:0 1px 3px rgba(15,23,42,.06);margin-bottom:14px;}
-    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px;}
-    .kpi{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;}
-    .kpi-lbl{font-size:12px;color:#64748b;font-weight:600;}
-    .kpi-val{font-size:26px;font-weight:800;margin-top:4px;color:#0f172a;}
-    table{width:100%;border-collapse:collapse;font-size:13.5px;}
-    th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #e2e8f0;}
-    th{font-size:11.5px;text-transform:uppercase;color:#64748b;background:#f8fafc;}
-    .pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;}
-    .ok{background:#dcfce7;color:#166534;}
-    .off{background:#fee2e2;color:#991b1b;}
-    .btn{padding:8px 14px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:700;cursor:pointer;text-decoration:none;font-size:13px;}
-    .btn-primary{background:#4f46e5;border-color:#4f46e5;color:#fff;}
-    .bar-bg{height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;min-width:90px;}
-    .bar-fill{height:100%;background:linear-gradient(90deg,#4f46e5,#0ea5e9);}
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <div class="head">
-      <div>
-        <h1 style="margin:0;font-size:22px;">⚖️ OCR On-Premise Load Balancer</h1>
-        <div style="color:#64748b;font-size:13px;margin-top:3px;">100% Offline Cluster Monitor • Auto-refresh setiap 3 detik</div>
-      </div>
-      <div style="display:flex;gap:8px;">
-        <button class="btn" onclick="reloadCfg()">🔄 Reload workers.json</button>
-        <a class="btn btn-primary" href="/user">Buka Portal User →</a>
-        <a class="btn" href="/admin">Admin CMS →</a>
-      </div>
-    </div>
-    <div class="kpis">
-      <div class="kpi"><div class="kpi-lbl">Worker Online</div><div id="kOnline" class="kpi-val">0 / 0</div></div>
-      <div class="kpi"><div class="kpi-lbl">Total Request Ditangani</div><div id="kTotal" class="kpi-val">0</div></div>
-      <div class="kpi"><div class="kpi-lbl">Sedang Diproses (Aktif)</div><div id="kActive" class="kpi-val">0</div></div>
-      <div class="kpi"><div class="kpi-lbl">Strategi Balancing</div><div id="kStrat" class="kpi-val" style="font-size:18px;">—</div></div>
-    </div>
-    <div class="card">
-      <h3 style="margin:0 0 12px 0;font-size:15px;">Status Node Worker</h3>
-      <table>
-        <thead>
-          <tr><th>Node</th><th>Alamat Worker</th><th>Status</th><th>Aktif</th><th>Total Req</th><th>Porsi Beban</th><th>Avg Latency</th><th>Error</th></tr>
-        </thead>
-        <tbody id="wBody"></tbody>
-      </table>
-    </div>
-  </div>
-  <script>
-    async function refresh() {
-      const r = await fetch('/lb/status');
-      const d = await r.json();
-      document.getElementById('kOnline').textContent = `${d.online_workers} / ${d.total_workers}`;
-      document.getElementById('kTotal').textContent = d.total_requests;
-      document.getElementById('kActive').textContent = (d.workers||[]).reduce((a,w)=>a+w.active_requests, 0);
-      document.getElementById('kStrat').textContent = d.strategy;
-      const tot = Math.max(1, d.total_requests);
-      document.getElementById('wBody').innerHTML = (d.workers||[]).map(w => {
-        const pct = Math.round((w.total_requests / tot) * 100);
-        return `<tr>
-          <td><strong>${w.name}</strong></td>
-          <td><code>${w.url}</code></td>
-          <td><span class="pill ${w.healthy?'ok':'off'}">${w.healthy?'🟢 ONLINE':'🔴 OFFLINE'}</span>${w.last_error?`<div style="font-size:11px;color:#991b1b;margin-top:2px;">${w.last_error}</div>`:''}</td>
-          <td><strong>${w.active_requests}</strong></td>
-          <td>${w.total_requests}</td>
-          <td><div style="display:flex;align-items:center;gap:8px;"><div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div><span>${pct}%</span></div></td>
-          <td>${w.avg_latency_ms} ms</td>
-          <td>${w.error_count}</td>
-        </tr>`;
-      }).join('');
-    }
-    async function reloadCfg() { await fetch('/lb/reload', {method:'POST'}); refresh(); }
-    refresh();
-    setInterval(refresh, 3000);
-  </script>
-</body>
-</html>"""
+    html = DASHBOARD_HTML_PATH.read_text(encoding="utf-8") if DASHBOARD_HTML_PATH.is_file() else "<h1>dashboard.html belum ditemukan</h1>"
     return HTMLResponse(
         content=html,
         headers={
+            "Cache-Control": "no-cache, must-revalidate",
             "X-Content-Type-Options": "nosniff",
             "X-Frame-Options": "DENY",
             "Referrer-Policy": "no-referrer",
