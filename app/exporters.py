@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import csv
 import io
 import json
@@ -16,6 +17,117 @@ from PIL import Image
 
 HEADER_FILL = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
 HEADER_FONT = Font(bold=True, color="FFFFFF")
+
+# ---------------------------------------------------------------------------
+# UU PDP Compliance — Sensitive PII Auto-Masking Engine (100% Offline)
+# ---------------------------------------------------------------------------
+
+_PII_FIELD_KEYWORDS = (
+    "nik",
+    "no_kk",
+    "nomor_kk",
+    "npwp",
+    "rekening",
+    "account_no",
+    "account_number",
+    "bank_account",
+    "no_sim",
+    "no_paspor",
+    "passport",
+    "no_hp",
+    "handphone",
+    "telepon",
+    "phone",
+    "email",
+    "kartu_kredit",
+)
+
+_RE_NIK_16 = re.compile(r"\b(\d{6})\d{6}(\d{4})\b")
+_RE_NPWP_FMT = re.compile(r"\b(\d{2}\.\d{3})\.\d{3}\.\d-\d{3}\.(\d{3})\b")
+_RE_EMAIL = re.compile(r"\b([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
+
+
+def mask_pii_in_text(text: str) -> str:
+    """Mask Indonesian NIK (16 digits), formatted NPWP, and email addresses in free text."""
+    if not text:
+        return text
+    out = _RE_NPWP_FMT.sub(r"\1.***.**-***.\2", text)
+    out = _RE_NIK_16.sub(r"\1******\2", out)
+    out = _RE_EMAIL.sub(r"\1***\2", out)
+    return out
+
+
+def _is_sensitive_field(field_name: str) -> bool:
+    low = str(field_name or "").strip().lower()
+    return any(kw in low for kw in _PII_FIELD_KEYWORDS)
+
+
+def mask_sensitive_field_value(field_name: str, value: Any) -> Any:
+    """Mask a sensitive structured field value while keeping prefix/suffix for audit traceability."""
+    if value is None:
+        return None
+    s = str(value).strip()
+    if not s:
+        return value
+    if not _is_sensitive_field(field_name):
+        return mask_pii_in_text(s) if isinstance(value, str) else value
+    # Email masking
+    if "@" in s:
+        return _RE_EMAIL.sub(r"\1***\2", s)
+    # Formatted NPWP
+    if _RE_NPWP_FMT.search(s):
+        return _RE_NPWP_FMT.sub(r"\1.***.**-***.\2", s)
+    # Digit-heavy identifiers (NIK, KK, NPWP, No. Rekening, No. HP, SIM, Paspor)
+    if len(s) >= 10:
+        return f"{s[:6]}{'*' * max(4, len(s) - 10)}{s[-4:]}"
+    if len(s) >= 6:
+        return f"{s[:2]}{'*' * (len(s) - 4)}{s[-2:]}"
+    return "*" * len(s)
+
+
+def apply_pii_masking_to_result(result: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a deep-copied OCR result with sensitive PII masked (UU PDP compliance)."""
+    out = copy.deepcopy(result)
+    if isinstance(out.get("full_text"), str):
+        out["full_text"] = mask_pii_in_text(out["full_text"])
+    if isinstance(out.get("structured_data"), dict):
+        flds = out["structured_data"].get("fields")
+        if isinstance(flds, dict):
+            out["structured_data"]["fields"] = {
+                k: mask_sensitive_field_value(k, v) for k, v in flds.items()
+            }
+        # Also mask KK family member NIKs or line items if present
+        for list_key in ("anggota_keluarga", "line_items", "items"):
+            rows = out["structured_data"].get(list_key)
+            if isinstance(rows, list):
+                for row in rows:
+                    if isinstance(row, dict):
+                        for rk, rv in list(row.items()):
+                            row[rk] = mask_sensitive_field_value(rk, rv)
+    if isinstance(out.get("pages"), list):
+        for pg in out["pages"]:
+            if not isinstance(pg, dict):
+                continue
+            if isinstance(pg.get("text"), str):
+                pg["text"] = mask_pii_in_text(pg["text"])
+            if isinstance(pg.get("blocks"), list):
+                for blk in pg["blocks"]:
+                    if isinstance(blk, dict) and isinstance(blk.get("text"), str):
+                        blk["text"] = mask_pii_in_text(blk["text"])
+            st = pg.get("structured")
+            if isinstance(st, dict) and isinstance(st.get("fields"), dict):
+                st["fields"] = {
+                    k: mask_sensitive_field_value(k, v) for k, v in st["fields"].items()
+                }
+    return out
+
+
+def apply_pii_masking_to_batch(batch: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a deep-copied batch payload with all documents' PII masked."""
+    out = copy.deepcopy(batch)
+    if isinstance(out.get("documents"), list):
+        out["documents"] = [apply_pii_masking_to_result(d) for d in out["documents"]]
+    return out
 
 
 def _style_header_row(ws, row_idx: int = 1) -> None:
@@ -126,7 +238,7 @@ def export_to_txt(result: Dict[str, Any]) -> bytes:
 
 def export_to_json(result: Dict[str, Any]) -> bytes:
     """Serialize OCR result into pretty-printed UTF-8 JSON."""
-    return json.dumps(result, ensure_ascii=False, indent=2).encode("utf-8")
+    return json.dumps(result, ensure_ascii=False, indent=2, default=str).encode("utf-8")
 
 
 def export_to_xlsx(result: Dict[str, Any]) -> bytes:

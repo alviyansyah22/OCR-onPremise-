@@ -1,0 +1,26 @@
+# 100% Offline Local HTTPS Reverse Proxy (Caddy) for OCR On-Premise
+# Jalankan: caddy run --config deploy/Caddyfile
+# Otomatis menerbitkan sertifikat TLS internal lokal tanpa internet!
+
+https://ocr.kantor.local, https://localhost {
+    tls internal
+
+    encode gzip
+
+    # Security Headers tambahan (HSTS untuk HTTPS lokal)
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+    }
+
+    reverse_proxy 127.0.0.1:8000 {
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-For {remote_host}
+        transport http {
+            read_timeout 300s
+            write_timeout 300s
+        }
+    }
+}

@@ -4,14 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OCR On-Premise — PaddleOCR CPU + PostgreSQL</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261216e" />
 </head>
 <body>
   <!-- Login Overlay -->
   <div id="loginOverlay" class="login-overlay hidden">
     <div class="login-card">
       <div class="login-brand">
-        <div class="logo-mark">OCR</div>
+        <div class="logo-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 12h6"/></svg>
+        </div>
         <div>
           <h2>Masuk OCR On-Premise</h2>
           <p class="subtitle">Akses internal terenkripsi • PostgreSQL Audit Aktif</p>
@@ -29,16 +31,18 @@
         <div id="loginError" class="alert-error hidden"></div>
         <button type="submit" class="btn btn-primary btn-full">Masuk</button>
       </form>
-      <p class="login-hint">Default awal: <code>admin</code> / <code>Admin@1234</code> (ubah di file <code>.env</code>)</p>
+      <p class="login-hint">Hubungi Administrator sistem jika Anda lupa kredensial login.</p>
     </div>
   </div>
 
   <!-- Topbar -->
   <header class="topbar">
     <div class="brand">
-      <div class="logo-mark">OCR</div>
+      <div class="logo-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 12h6"/></svg>
+      </div>
       <div>
-        <h1>OCR On-Premise</h1>
+        <h1>OCR On-Premise <span class="brand-version-pill">IDP</span></h1>
         <p class="subtitle">Portal User • PaddleOCR + Tesseract + Hybrid CPU</p>
       </div>
     </div>
@@ -64,10 +68,32 @@
           <div class="step-label"><span class="step-dot">1</span>Unggah Dokumen</div>
           <div id="dropZone" class="drop-zone" tabindex="0" role="button">
             <input id="fileInput" type="file" accept=".png,.jpg,.jpeg,.bmp,.tiff,.tif,.webp,.pdf" hidden />
-            <div class="drop-icon-circle">☁️</div>
+            <div class="drop-icon-circle" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
             <p id="dropTitle" class="drop-title">Tarik &amp; lepas file di sini</p>
             <p id="dropHint" class="drop-hint">JPG, PNG, WEBP, TIFF, PDF • maks 100 MB</p>
             <div id="selectedFileBadge" class="file-badge hidden"></div>
+          </div>
+          <!-- Single File Pre-OCR Tools: PDF Page Range & Quick Rotate/Crop -->
+          <div id="singlePreOcrBar" class="preocr-bar hidden">
+            <button type="button" id="openPreOcrCropBtn" class="btn btn-outline btn-sm btn-full hidden">✂️ Putar / Crop Gambar Sebelum OCR</button>
+            <div id="pdfPageRangeWrap" class="input-group hidden" style="margin:0;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px;">
+                <label for="pdfPageRangeInput" style="font-size:11.5px;margin:0;">📄 Rentang Halaman PDF <span id="pdfTotalPagesBadge" class="badge hidden" style="font-size:10px;padding:1px 6px;margin-left:4px;"></span></label>
+                <button type="button" id="openPdfPickerBtn" class="btn btn-primary btn-xs">👁️ Lihat &amp; Pilih Halaman</button>
+              </div>
+              <input id="pdfPageRangeInput" type="text" placeholder="Semua halaman, atau mis: 1-3, 5" />
+            </div>
+          </div>
+
+          <!-- Pre-Upload Batch File Thumbnail Queue -->
+          <div id="batchQueuePreview" class="batch-queue-box hidden">
+            <div class="batch-queue-head">
+              <span id="batchQueueCount" style="font-weight:700;font-size:12px;color:#334155;">0 file siap diproses</span>
+              <button type="button" id="clearBatchQueueBtn" class="btn btn-ghost btn-xs" style="color:#dc2626;">Hapus Semua</button>
+            </div>
+            <div id="batchQueueList" class="batch-queue-list"></div>
           </div>
         </div>
 
@@ -224,6 +250,10 @@
           </div>
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <label id="maskPiiPillWrap" class="mask-pii-pill hidden" title="Sensor otomatis data sensitif (NIK, NPWP, No. Rekening, Email) saat Export sesuai UU PDP">
+            <input type="checkbox" id="optMaskPiiExport" />
+            <span>🛡️ Sensor PII (UU PDP)</span>
+          </label>
           <button id="toggleFocusBtn" type="button" class="btn btn-outline" title="Sembunyikan panel kiri agar preview & tabel selebar layar penuh">⤢ Layar Lebar</button>
           <div id="exportActions" class="export-actions hidden">
             <button id="saveCorrectionBtn" class="btn btn-success hidden">Simpan Koreksi</button>
@@ -308,8 +338,21 @@
         </div>
       </div>
 
-      <!-- Single Result Container -->
+      <!-- Single Result Container (also powers Full Batch Item Workspace!) -->
       <div id="resultsContainer" class="results-container hidden">
+        <!-- Batch Document Switcher Bar (shown when inspecting a Batch item with full Single-File features) -->
+        <div id="batchWorkspaceBar" class="batch-ws-bar hidden">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;">
+            <button type="button" id="backToBatchListBtn" class="btn btn-outline btn-sm">← Kembali ke Daftar Batch</button>
+            <span id="batchWsPos" class="badge">Dokumen 1 / 1</span>
+            <strong id="batchWsTitle" style="font-size:13.5px;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:360px;"></strong>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button type="button" id="batchWsPrevBtn" class="btn btn-outline btn-sm">← Sebelumnya</button>
+            <button type="button" id="batchWsNextBtn" class="btn btn-primary btn-sm">Berikutnya →</button>
+          </div>
+        </div>
+
         <!-- Guided 4-Step Workflow Bar: OCR -> Validasi -> Finalisasi -> Export -->
         <div id="workflowBar" class="hidden" style="margin:0 0 12px 0;padding:12px 14px;border-radius:12px;background:#f8fafc;border:1px solid #cbd5e1;">
           <div id="workflowStepsRow" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;"></div>
@@ -398,12 +441,18 @@
 
       <!-- Batch Result Container -->
       <div id="batchResultsContainer" class="hidden">
-        <div id="batchSummaryBanner" class="batch-banner"></div>
+        <div id="batchSummaryBanner" class="batch-summary-header"></div>
+        <div id="batchKpiRow" class="batch-kpi-grid"></div>
+        <div class="batch-result-toolbar">
+          <input id="batchResultSearch" type="search" class="input-search" placeholder="🔍 Cari nama file dalam batch..." style="max-width:280px;" />
+          <span id="batchResultHint" class="muted" style="font-size:12.5px;">Klik thumbnail atau tombol <strong>Preview / Edit</strong> untuk melihat gambar &amp; koreksi data.</span>
+        </div>
         <div class="table-wrap">
           <table class="data-table">
             <thead>
               <tr>
-                <th>No</th>
+                <th style="width:44px;">No</th>
+                <th style="width:68px;">Preview</th>
                 <th>Nama File</th>
                 <th>Status</th>
                 <th>Halaman</th>
@@ -419,42 +468,159 @@
     </section>
   </main>
 
-  <!-- Quick View/Edit Modal for Batch Items -->
+  <!-- XL Preview & Edit Modal for Batch Items (with Document Image Preview + Zoom/Rotate + Prev/Next) -->
   <div id="editModal" class="modal hidden">
-    <div class="modal-card">
+    <div class="modal-card modal-xl-preview">
       <div class="modal-header">
         <div>
           <h3 id="editModalTitle">Edit Dokumen</h3>
           <p id="editModalMeta" class="subtitle"></p>
         </div>
-        <button id="closeEditModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span id="batchModalPos" class="badge hidden"></span>
+          <button type="button" id="batchModalPrevBtn" class="btn btn-outline btn-sm hidden">← Sebelumnya</button>
+          <button type="button" id="batchModalNextBtn" class="btn btn-outline btn-sm hidden">Berikutnya →</button>
+          <button id="closeEditModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+        </div>
       </div>
-      <div class="modal-body">
-        <div class="edit-grid">
-          <div>
-            <label class="field-label">Teks Lengkap (Koreksi Manual)</label>
-            <textarea id="editFullText" class="edit-textarea"></textarea>
+      <div class="modal-body modal-xl-body">
+        <div class="edit-modal-grid-xl">
+          <div class="preview-box-xl">
+            <div class="preview-toolbar-xl">
+              <span style="font-weight:700;font-size:13px;">Preview Dokumen</span>
+              <div class="preview-zoom-controls">
+                <button type="button" id="editZoomOut" class="btn btn-outline btn-xs" title="Perkecil">−</button>
+                <span id="editZoomLabel" class="preview-zoom-val">Fit</span>
+                <button type="button" id="editZoomIn" class="btn btn-outline btn-xs" title="Perbesar">+</button>
+                <button type="button" id="editZoomFit" class="btn btn-outline btn-xs" title="Sesuaikan Layar">Fit</button>
+                <button type="button" id="editZoom100" class="btn btn-outline btn-xs" title="Ukuran Asli 100%">100%</button>
+                <button type="button" id="editRotateBtn" class="btn btn-outline btn-xs" title="Putar 90°">↻ Putar</button>
+              </div>
+            </div>
+            <div class="preview-viewport-xl">
+              <img id="editModalPreviewImg" class="preview-img-xl hidden" alt="Preview dokumen" />
+              <div id="editModalNoImg" class="preview-empty-xl">
+                <div style="font-size:32px;opacity:0.7;margin-bottom:6px;">🖼️</div>
+                <div style="font-weight:600;color:#e2e8f0;">Memuat preview gambar...</div>
+              </div>
+            </div>
           </div>
-          <div>
-            <label class="field-label">Data Terstruktur (JSON)</label>
-            <textarea id="editStructuredJson" class="edit-textarea"></textarea>
+          <div class="editor-col-xl">
+            <div class="editor-tabs-xl" id="editModalTabs">
+              <button type="button" class="editor-tab-btn active" data-etab="fields">Form Field (Mudah)</button>
+              <button type="button" class="editor-tab-btn" data-etab="json">Data Terstruktur (JSON)</button>
+              <button type="button" class="editor-tab-btn" data-etab="text">Teks Lengkap (OCR)</button>
+            </div>
+            <div id="editTabFields" class="editor-tab-pane">
+              <div id="editFieldsFormWrap" class="edit-fields-form"></div>
+            </div>
+            <div id="editTabJson" class="editor-tab-pane hidden">
+              <textarea id="editStructuredJson" class="edit-textarea edit-textarea-xl"></textarea>
+            </div>
+            <div id="editTabText" class="editor-tab-pane hidden">
+              <textarea id="editFullText" class="edit-textarea edit-textarea-xl"></textarea>
+            </div>
+            <div id="editModalMsg" class="alert-success hidden" style="margin:0 12px 10px;"></div>
+            <div id="editModalErr" class="alert-error hidden" style="margin:0 12px 10px;"></div>
           </div>
         </div>
-        <div id="editModalMsg" class="alert-success hidden"></div>
-        <div id="editModalErr" class="alert-error hidden"></div>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer" style="flex-wrap:wrap;gap:10px;">
         <div class="export-actions">
           <button id="modalExpTxt" class="btn btn-outline btn-sm">.TXT</button>
           <button id="modalExpJson" class="btn btn-outline btn-sm">.JSON</button>
           <button id="modalExpXlsx" class="btn btn-outline btn-sm">.XLSX</button>
+          <button id="modalExpPdf" class="btn btn-outline btn-sm" title="Export Searchable PDF">📄 .PDF</button>
         </div>
-        <button id="saveModalBtn" class="btn btn-primary">Simpan Perubahan ke PostgreSQL</button>
+        <button id="saveModalBtn" class="btn btn-primary">💾 Simpan Perubahan ke PostgreSQL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pre-OCR Quick Rotate & Crop Modal (Single File Image) -->
+  <div id="preOcrCropModal" class="modal hidden">
+    <div class="modal-card" style="width:94vw;max-width:980px;">
+      <div class="modal-header">
+        <div>
+          <h3>✂️ Putar &amp; Crop Gambar Sebelum OCR</h3>
+          <p class="subtitle">Tarik kotak pada area dokumen yang ingin dibaca OCR, atau putar 90° jika miring.</p>
+        </div>
+        <button type="button" id="closePreOcrModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+      </div>
+      <div class="modal-body" style="padding:14px 18px;">
+        <div class="preview-toolbar-xl" style="border:1px solid var(--border);border-radius:10px 10px 0 0;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="preOcrRotLeft" class="btn btn-outline btn-sm">↺ Putar Kiri 90°</button>
+            <button type="button" id="preOcrRotRight" class="btn btn-outline btn-sm">↻ Putar Kanan 90°</button>
+            <button type="button" id="preOcrResetCrop" class="btn btn-outline btn-sm">Reset Crop</button>
+          </div>
+          <span id="preOcrCropInfo" class="badge">Tarik mouse di gambar untuk memilih area crop</span>
+        </div>
+        <div class="preocr-canvas-wrap">
+          <canvas id="preOcrCanvas"></canvas>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="cancelPreOcrBtn" class="btn btn-outline">Batal</button>
+        <button type="button" id="applyPreOcrBtn" class="btn btn-primary">✅ Terapkan ke File</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Visual PDF Page Picker Modal -->
+  <div id="pdfPagePickerModal" class="modal hidden">
+    <div class="modal-card" style="width:94vw;max-width:1100px;max-height:90vh;display:flex;flex-direction:column;">
+      <div class="modal-header">
+        <div>
+          <h3>📄 Pilih Halaman PDF yang Akan Di-OCR</h3>
+          <p id="pdfPickerMeta" class="subtitle">Klik halaman yang ingin diproses OCR. Halaman yang tidak dipilih akan dilewati (lebih cepat).</p>
+        </div>
+        <button type="button" id="closePdfPickerModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+      </div>
+      <div class="modal-body" style="flex:1;min-height:0;overflow-y:auto;padding:14px 18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" id="pdfPickAllBtn" class="btn btn-outline btn-xs">Pilih Semua</button>
+            <button type="button" id="pdfPickNoneBtn" class="btn btn-outline btn-xs">Kosongkan</button>
+            <button type="button" id="pdfPickFirstBtn" class="btn btn-outline btn-xs">Hal 1 Saja</button>
+            <button type="button" id="pdfPickFirstLastBtn" class="btn btn-outline btn-xs">Hal Pertama &amp; Terakhir</button>
+          </div>
+          <span id="pdfPickerCountBadge" class="badge">0 halaman dipilih</span>
+        </div>
+        <div id="pdfPickerGrid" class="pdf-picker-grid"></div>
+      </div>
+      <div class="modal-footer">
+        <span id="pdfPickerRangePreview" class="muted" style="font-size:12.5px;">Rentang: Semua halaman</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="cancelPdfPickerBtn" class="btn btn-outline">Batal</button>
+          <button type="button" id="applyPdfPickerBtn" class="btn btn-primary">✅ Terapkan Pilihan Halaman</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- High-Res Single PDF Page Popup Lightbox -->
+  <div id="pdfPageZoomModal" class="modal hidden" style="z-index:1200;">
+    <div class="modal-card" style="width:94vw;max-width:1040px;height:92vh;max-height:92vh;display:flex;flex-direction:column;">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3 id="pdfZoomTitle" style="margin:0;">Preview Halaman 1</h3>
+          <button type="button" id="pdfZoomTogglePickBtn" class="btn btn-success btn-sm">✓ Terpilih</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <button type="button" id="pdfZoomPrevBtn" class="btn btn-outline btn-sm">← Hal Sebelumnya</button>
+          <button type="button" id="pdfZoomNextBtn" class="btn btn-outline btn-sm">Hal Berikutnya →</button>
+          <button type="button" id="closePdfZoomModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
+        </div>
+      </div>
+      <div class="modal-body" style="flex:1;min-height:0;overflow:auto;background:#1e293b;display:flex;align-items:flex-start;justify-content:center;padding:18px;">
+        <img id="pdfZoomImg" class="preview-img-xl hidden" alt="Preview halaman PDF" style="max-width:100%;" />
+        <div id="pdfZoomLoading" style="margin:auto;color:#e2e8f0;font-weight:600;">Memuat halaman resolusi tinggi...</div>
       </div>
     </div>
   </div>
 
   <div id="globalToast" class="global-toast hidden"></div>
-  <script src="/static/app.js?v=20261214i"></script>
+  <script src="/static/app.js?v=20261216i"></script>
 </body>
 </html>

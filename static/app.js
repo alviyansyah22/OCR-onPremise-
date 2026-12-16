@@ -318,6 +318,9 @@
       uploadMode = btn.dataset.mode;
       selectedFiles = [];
       selectedFileBadge.classList.add("hidden");
+      renderBatchQueuePreview();
+      if (typeof updateSinglePreOcrControls === "function") updateSinglePreOcrControls();
+      if (typeof batchWorkspaceBar !== "undefined" && batchWorkspaceBar) batchWorkspaceBar.classList.add("hidden");
       processBtn.disabled = true;
       fileInput.value = "";
       if (uploadMode === "batch") {
@@ -430,10 +433,454 @@
     updatePreprocCount();
   });
 
-  // File Selection
-  function setFiles(fileList) {
-    if (!fileList || !fileList.length) return;
-    selectedFiles = uploadMode === "batch" ? Array.from(fileList) : [fileList[0]];
+  // File Selection, Pre-OCR Tools (PDF Page Range + Rotate/Crop) & Batch Thumbnail Queue
+  const batchQueuePreview = document.getElementById("batchQueuePreview");
+  const batchQueueCount = document.getElementById("batchQueueCount");
+  const batchQueueList = document.getElementById("batchQueueList");
+  const clearBatchQueueBtn = document.getElementById("clearBatchQueueBtn");
+  const singlePreOcrBar = document.getElementById("singlePreOcrBar");
+  const openPreOcrCropBtn = document.getElementById("openPreOcrCropBtn");
+  const pdfPageRangeWrap = document.getElementById("pdfPageRangeWrap");
+  const pdfPageRangeInput = document.getElementById("pdfPageRangeInput");
+  const pdfTotalPagesBadge = document.getElementById("pdfTotalPagesBadge");
+  const openPdfPickerBtn = document.getElementById("openPdfPickerBtn");
+  const pdfPagePickerModal = document.getElementById("pdfPagePickerModal");
+  const pdfPickerGrid = document.getElementById("pdfPickerGrid");
+  const pdfPickerMeta = document.getElementById("pdfPickerMeta");
+  const pdfPickerCountBadge = document.getElementById("pdfPickerCountBadge");
+  const pdfPickerRangePreview = document.getElementById("pdfPickerRangePreview");
+  const maskPiiPillWrap = document.getElementById("maskPiiPillWrap");
+  const optMaskPiiExport = document.getElementById("optMaskPiiExport");
+  let batchQueueObjectUrls = [];
+  let pdfThumbsCache = { key: "", total: 0, thumbs: [] };
+  let pdfSelectedPages = new Set();
+
+  function pagesSetToRangeString(pagesSet, totalPages) {
+    const arr = Array.from(pagesSet).filter((n) => n >= 1 && n <= totalPages).sort((a, b) => a - b);
+    if (!arr.length || arr.length === totalPages) return "";
+    const ranges = [];
+    let s = arr[0], p = arr[0];
+    for (let i = 1; i < arr.length; i++) {
+      if (arr[i] === p + 1) { p = arr[i]; }
+      else { ranges.push(s === p ? `${s}` : `${s}-${p}`); s = p = arr[i]; }
+    }
+    ranges.push(s === p ? `${s}` : `${s}-${p}`);
+    return ranges.join(", ");
+  }
+
+  function rangeStringToPagesSet(str, totalPages) {
+    const res = new Set();
+    if (!str || !str.trim()) {
+      for (let i = 1; i <= totalPages; i++) res.add(i);
+      return res;
+    }
+    str.split(",").forEach((part) => {
+      const t = part.trim();
+      if (!t) return;
+      if (t.includes("-")) {
+        const [a, b] = t.split("-").map((x) => parseInt(x.trim(), 10));
+        if (!Number.isNaN(a) && !Number.isNaN(b)) {
+          const lo = Math.max(1, Math.min(a, b)), hi = Math.min(totalPages, Math.max(a, b));
+          for (let i = lo; i <= hi; i++) res.add(i);
+        }
+      } else {
+        const n = parseInt(t, 10);
+        if (!Number.isNaN(n) && n >= 1 && n <= totalPages) res.add(n);
+      }
+    });
+    return res;
+  }
+
+  function updatePdfPickerSummary() {
+    const total = pdfThumbsCache.total || 0;
+    const cnt = pdfSelectedPages.size;
+    if (pdfPickerCountBadge) pdfPickerCountBadge.textContent = `${cnt} / ${total} halaman dipilih`;
+    const rStr = pagesSetToRangeString(pdfSelectedPages, total);
+    if (pdfPickerRangePreview) {
+      pdfPickerRangePreview.textContent = cnt === 0
+        ? "Belum ada halaman dipilih"
+        : (rStr ? `Rentang terpilih: ${rStr}` : `Rentang: Semua halaman (1-${total})`);
+    }
+    pdfPickerGrid?.querySelectorAll(".pdf-thumb-card").forEach((c) => {
+      c.classList.toggle("selected", pdfSelectedPages.has(Number(c.dataset.pdfPg)));
+    });
+  }
+
+  async function loadPdfThumbnailsForFile(file, openModalAfter = false) {
+    const key = `${file.name}::${file.size}`;
+    if (pdfThumbsCache.key !== key) {
+      if (pdfTotalPagesBadge) {
+        pdfTotalPagesBadge.textContent = "Memeriksa...";
+        pdfTotalPagesBadge.classList.remove("hidden");
+      }
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("max_thumbs", "40");
+      try {
+        const res = await apiFetch("/api/ocr/pdf-thumbnails", { method: "POST", body: fd });
+        if (!res.ok) throw new Error("Gagal membaca halaman PDF.");
+        const d = await res.json();
+        pdfThumbsCache = { key, total: d.total_pages || 0, thumbs: d.thumbnails || [] };
+        if (pdfTotalPagesBadge) {
+          pdfTotalPagesBadge.textContent = `${pdfThumbsCache.total} hal`;
+          pdfTotalPagesBadge.classList.remove("hidden");
+        }
+      } catch (err) {
+        if (pdfTotalPagesBadge) pdfTotalPagesBadge.classList.add("hidden");
+        if (openModalAfter) showToast(err.message || "Gagal memuat preview halaman PDF.", "error");
+        return;
+      }
+    }
+    if (!openModalAfter) return;
+    pdfSelectedPages = rangeStringToPagesSet(pdfPageRangeInput?.value || "", pdfThumbsCache.total);
+    if (pdfPickerMeta) {
+      pdfPickerMeta.textContent = `${file.name} • Total ${pdfThumbsCache.total} halaman. Klik kartu halaman untuk memilih / membatalkan.`;
+    }
+    if (pdfPickerGrid) {
+      pdfPickerGrid.innerHTML = pdfThumbsCache.thumbs.map((t) => `
+        <div class="pdf-thumb-card" data-pdf-pg="${t.page}">
+          <button type="button" class="pdf-thumb-zoom" data-pdf-zoom="${t.page}" title="Perbesar / Baca Halaman ${t.page}">🔍</button>
+          <span class="pdf-thumb-check">✓</span>
+          <img src="data:image/jpeg;base64,${t.image_base64}" alt="Halaman ${t.page}" />
+          <span class="pdf-thumb-badge">Halaman ${t.page}</span>
+        </div>
+      `).join("");
+    }
+    updatePdfPickerSummary();
+    pdfPagePickerModal?.classList.remove("hidden");
+  }
+
+  // High-Res PDF Page Lightbox Popup
+  const pdfPageZoomModal = document.getElementById("pdfPageZoomModal");
+  const pdfZoomTitle = document.getElementById("pdfZoomTitle");
+  const pdfZoomImg = document.getElementById("pdfZoomImg");
+  const pdfZoomLoading = document.getElementById("pdfZoomLoading");
+  const pdfZoomTogglePickBtn = document.getElementById("pdfZoomTogglePickBtn");
+  const pdfZoomPrevBtn = document.getElementById("pdfZoomPrevBtn");
+  const pdfZoomNextBtn = document.getElementById("pdfZoomNextBtn");
+  let pdfZoomCurrentPage = 1;
+  let pdfHiResCache = {};
+
+  function updatePdfZoomPickBtn() {
+    if (!pdfZoomTogglePickBtn) return;
+    const isSel = pdfSelectedPages.has(pdfZoomCurrentPage);
+    pdfZoomTogglePickBtn.textContent = isSel ? "✓ Halaman Dipilih (Klik untuk batal)" : "+ Pilih Halaman Ini";
+    pdfZoomTogglePickBtn.className = `btn btn-sm ${isSel ? "btn-success" : "btn-outline"}`;
+  }
+
+  async function openPdfPageZoomPopup(pageNum) {
+    if (!selectedFiles.length) return;
+    const total = pdfThumbsCache.total || 1;
+    pdfZoomCurrentPage = Math.max(1, Math.min(total, Number(pageNum) || 1));
+    if (pdfZoomTitle) pdfZoomTitle.textContent = `Preview Halaman ${pdfZoomCurrentPage} / ${total}`;
+    if (pdfZoomPrevBtn) pdfZoomPrevBtn.disabled = pdfZoomCurrentPage <= 1;
+    if (pdfZoomNextBtn) pdfZoomNextBtn.disabled = pdfZoomCurrentPage >= total;
+    updatePdfZoomPickBtn();
+
+    pdfPageZoomModal?.classList.remove("hidden");
+    const cKey = `${pdfThumbsCache.key}::${pdfZoomCurrentPage}`;
+    if (pdfHiResCache[cKey]) {
+      pdfZoomImg.src = `data:image/jpeg;base64,${pdfHiResCache[cKey]}`;
+      pdfZoomImg.classList.remove("hidden");
+      pdfZoomLoading?.classList.add("hidden");
+      return;
+    }
+    pdfZoomImg?.classList.add("hidden");
+    pdfZoomLoading?.classList.remove("hidden");
+    const fd = new FormData();
+    fd.append("file", selectedFiles[0]);
+    fd.append("page_num", String(pdfZoomCurrentPage));
+    try {
+      const res = await apiFetch("/api/ocr/pdf-page-preview", { method: "POST", body: fd });
+      const d = await res.json();
+      if (res.ok && d.image_base64) {
+        pdfHiResCache[cKey] = d.image_base64;
+        pdfZoomImg.src = `data:image/jpeg;base64,${d.image_base64}`;
+        pdfZoomImg.classList.remove("hidden");
+        pdfZoomLoading?.classList.add("hidden");
+      }
+    } catch {
+      if (pdfZoomLoading) pdfZoomLoading.textContent = "Gagal memuat preview halaman.";
+    }
+  }
+
+  pdfZoomTogglePickBtn?.addEventListener("click", () => {
+    if (pdfSelectedPages.has(pdfZoomCurrentPage)) pdfSelectedPages.delete(pdfZoomCurrentPage);
+    else pdfSelectedPages.add(pdfZoomCurrentPage);
+    updatePdfZoomPickBtn();
+    updatePdfPickerSummary();
+  });
+  pdfZoomPrevBtn?.addEventListener("click", () => openPdfPageZoomPopup(pdfZoomCurrentPage - 1));
+  pdfZoomNextBtn?.addEventListener("click", () => openPdfPageZoomPopup(pdfZoomCurrentPage + 1));
+  document.getElementById("closePdfZoomModal")?.addEventListener("click", () => pdfPageZoomModal?.classList.add("hidden"));
+  pdfZoomImg?.addEventListener("click", () => {
+    const zoomed = pdfZoomImg.classList.toggle("zoomed");
+    pdfZoomImg.style.width = zoomed ? "160%" : "100%";
+  });
+
+  openPdfPickerBtn?.addEventListener("click", () => {
+    if (selectedFiles.length) loadPdfThumbnailsForFile(selectedFiles[0], true);
+  });
+  pdfPickerGrid?.addEventListener("click", (e) => {
+    const zBtn = e.target.closest("[data-pdf-zoom]");
+    if (zBtn) {
+      e.stopPropagation();
+      openPdfPageZoomPopup(Number(zBtn.dataset.pdfZoom));
+      return;
+    }
+    const card = e.target.closest(".pdf-thumb-card");
+    if (!card) return;
+    const pg = Number(card.dataset.pdfPg);
+    if (pdfSelectedPages.has(pg)) pdfSelectedPages.delete(pg);
+    else pdfSelectedPages.add(pg);
+    updatePdfPickerSummary();
+  });
+  document.getElementById("pdfPickAllBtn")?.addEventListener("click", () => {
+    pdfSelectedPages = new Set(Array.from({ length: pdfThumbsCache.total }, (_, i) => i + 1));
+    updatePdfPickerSummary();
+  });
+  document.getElementById("pdfPickNoneBtn")?.addEventListener("click", () => {
+    pdfSelectedPages = new Set();
+    updatePdfPickerSummary();
+  });
+  document.getElementById("pdfPickFirstBtn")?.addEventListener("click", () => {
+    pdfSelectedPages = new Set(pdfThumbsCache.total ? [1] : []);
+    updatePdfPickerSummary();
+  });
+  document.getElementById("pdfPickFirstLastBtn")?.addEventListener("click", () => {
+    pdfSelectedPages = new Set(pdfThumbsCache.total ? [1, pdfThumbsCache.total] : []);
+    updatePdfPickerSummary();
+  });
+  document.getElementById("closePdfPickerModal")?.addEventListener("click", () => pdfPagePickerModal?.classList.add("hidden"));
+  document.getElementById("cancelPdfPickerBtn")?.addEventListener("click", () => pdfPagePickerModal?.classList.add("hidden"));
+  document.getElementById("applyPdfPickerBtn")?.addEventListener("click", () => {
+    if (!pdfSelectedPages.size) {
+      showToast("Pilih minimal 1 halaman PDF.", "error");
+      return;
+    }
+    const rStr = pagesSetToRangeString(pdfSelectedPages, pdfThumbsCache.total);
+    if (pdfPageRangeInput) pdfPageRangeInput.value = rStr;
+    pdfPagePickerModal?.classList.add("hidden");
+    showToast(rStr ? `📄 Rentang halaman diatur ke: ${rStr}` : "📄 Semua halaman PDF dipilih.", "success", 2600);
+  });
+
+  function isMaskPiiEnabled() {
+    return Boolean(optMaskPiiExport && optMaskPiiExport.checked);
+  }
+  optMaskPiiExport?.addEventListener("change", () => {
+    maskPiiPillWrap?.classList.toggle("active", isMaskPiiEnabled());
+    if (isMaskPiiEnabled()) {
+      showToast("🛡️ Mode Sensor PII (UU PDP) aktif — NIK, NPWP, No. Rekening & Email akan disamarkan saat Export.", "info", 3200);
+    }
+  });
+
+  function updateSinglePreOcrControls() {
+    if (!singlePreOcrBar) return;
+    if (uploadMode !== "single" || !selectedFiles.length) {
+      singlePreOcrBar.classList.add("hidden");
+      openPreOcrCropBtn?.classList.add("hidden");
+      pdfPageRangeWrap?.classList.add("hidden");
+      return;
+    }
+    const f = selectedFiles[0];
+    const fnameLow = (f.name || "").toLowerCase();
+    const isPdf = fnameLow.endsWith(".pdf") || f.type === "application/pdf";
+    const isImg = (f.type || "").startsWith("image/") || /\.(png|jpe?g|webp|bmp)$/i.test(fnameLow);
+    singlePreOcrBar.classList.toggle("hidden", !isPdf && !isImg);
+    pdfPageRangeWrap?.classList.toggle("hidden", !isPdf);
+    openPreOcrCropBtn?.classList.toggle("hidden", !isImg);
+    if (isPdf) {
+      if (pdfPageRangeInput) pdfPageRangeInput.value = "";
+      loadPdfThumbnailsForFile(f, false);
+    } else if (pdfTotalPagesBadge) {
+      pdfTotalPagesBadge.classList.add("hidden");
+    }
+  }
+
+  // Interactive Pre-OCR Rotate & Crop Canvas Modal
+  const preOcrCropModal = document.getElementById("preOcrCropModal");
+  const preOcrCanvas = document.getElementById("preOcrCanvas");
+  const preOcrCropInfo = document.getElementById("preOcrCropInfo");
+  let preOcrSrcImg = null;
+  let preOcrRot = 0; // 0, 90, 180, 270
+  let preOcrCropRect = null; // {x, y, w, h} in canvas pixels
+  let preOcrDragStart = null;
+
+  function renderPreOcrCanvas() {
+    if (!preOcrCanvas || !preOcrSrcImg) return;
+    const ctx = preOcrCanvas.getContext("2d");
+    const rad = (preOcrRot * Math.PI) / 180;
+    const swap = preOcrRot === 90 || preOcrRot === 270;
+    const cw = swap ? preOcrSrcImg.height : preOcrSrcImg.width;
+    const ch = swap ? preOcrSrcImg.width : preOcrSrcImg.height;
+    preOcrCanvas.width = cw;
+    preOcrCanvas.height = ch;
+
+    ctx.save();
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.translate(cw / 2, ch / 2);
+    ctx.rotate(rad);
+    ctx.drawImage(preOcrSrcImg, -preOcrSrcImg.width / 2, -preOcrSrcImg.height / 2);
+    ctx.restore();
+
+    if (preOcrCropRect && preOcrCropRect.w > 10 && preOcrCropRect.h > 10) {
+      const { x, y, w, h } = preOcrCropRect;
+      ctx.save();
+      ctx.fillStyle = "rgba(15, 23, 42, 0.52)";
+      ctx.fillRect(0, 0, cw, y);
+      ctx.fillRect(0, y + h, cw, ch - (y + h));
+      ctx.fillRect(0, y, x, h);
+      ctx.fillRect(x + w, y, cw - (x + w), h);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = Math.max(2, cw / 360);
+      ctx.strokeRect(x, y, w, h);
+      ctx.restore();
+      if (preOcrCropInfo) preOcrCropInfo.textContent = `Area Crop: ${Math.round(w)} × ${Math.round(h)} px`;
+    } else if (preOcrCropInfo) {
+      preOcrCropInfo.textContent = `Ukuran: ${cw} × ${ch} px • Tarik mouse untuk crop (opsional)`;
+    }
+  }
+
+  function canvasCoordsFromEvent(ev) {
+    const r = preOcrCanvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(preOcrCanvas.width, ((ev.clientX - r.left) / r.width) * preOcrCanvas.width)),
+      y: Math.max(0, Math.min(preOcrCanvas.height, ((ev.clientY - r.top) / r.height) * preOcrCanvas.height)),
+    };
+  }
+
+  preOcrCanvas?.addEventListener("mousedown", (e) => {
+    preOcrDragStart = canvasCoordsFromEvent(e);
+    preOcrCropRect = { x: preOcrDragStart.x, y: preOcrDragStart.y, w: 0, h: 0 };
+  });
+  preOcrCanvas?.addEventListener("mousemove", (e) => {
+    if (!preOcrDragStart) return;
+    const pt = canvasCoordsFromEvent(e);
+    preOcrCropRect = {
+      x: Math.min(preOcrDragStart.x, pt.x),
+      y: Math.min(preOcrDragStart.y, pt.y),
+      w: Math.abs(pt.x - preOcrDragStart.x),
+      h: Math.abs(pt.y - preOcrDragStart.y),
+    };
+    renderPreOcrCanvas();
+  });
+  window.addEventListener("mouseup", () => { preOcrDragStart = null; });
+
+  openPreOcrCropBtn?.addEventListener("click", () => {
+    if (!selectedFiles.length) return;
+    const url = URL.createObjectURL(selectedFiles[0]);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      preOcrSrcImg = img;
+      preOcrRot = 0;
+      preOcrCropRect = null;
+      preOcrCropModal?.classList.remove("hidden");
+      renderPreOcrCanvas();
+    };
+    img.src = url;
+  });
+
+  document.getElementById("preOcrRotLeft")?.addEventListener("click", () => {
+    preOcrRot = (preOcrRot + 270) % 360;
+    preOcrCropRect = null;
+    renderPreOcrCanvas();
+  });
+  document.getElementById("preOcrRotRight")?.addEventListener("click", () => {
+    preOcrRot = (preOcrRot + 90) % 360;
+    preOcrCropRect = null;
+    renderPreOcrCanvas();
+  });
+  document.getElementById("preOcrResetCrop")?.addEventListener("click", () => {
+    preOcrCropRect = null;
+    renderPreOcrCanvas();
+  });
+  document.getElementById("closePreOcrModal")?.addEventListener("click", () => preOcrCropModal?.classList.add("hidden"));
+  document.getElementById("cancelPreOcrBtn")?.addEventListener("click", () => preOcrCropModal?.classList.add("hidden"));
+  document.getElementById("applyPreOcrBtn")?.addEventListener("click", () => {
+    if (!preOcrSrcImg || !selectedFiles.length) return;
+    // Render clean rotated image without crop overlay
+    const fullCanvas = document.createElement("canvas");
+    const swap = preOcrRot === 90 || preOcrRot === 270;
+    fullCanvas.width = swap ? preOcrSrcImg.height : preOcrSrcImg.width;
+    fullCanvas.height = swap ? preOcrSrcImg.width : preOcrSrcImg.height;
+    const fctx = fullCanvas.getContext("2d");
+    fctx.translate(fullCanvas.width / 2, fullCanvas.height / 2);
+    fctx.rotate((preOcrRot * Math.PI) / 180);
+    fctx.drawImage(preOcrSrcImg, -preOcrSrcImg.width / 2, -preOcrSrcImg.height / 2);
+
+    let outCanvas = fullCanvas;
+    if (preOcrCropRect && preOcrCropRect.w > 20 && preOcrCropRect.h > 20) {
+      outCanvas = document.createElement("canvas");
+      outCanvas.width = Math.round(preOcrCropRect.w);
+      outCanvas.height = Math.round(preOcrCropRect.h);
+      outCanvas.getContext("2d").drawImage(
+        fullCanvas,
+        Math.round(preOcrCropRect.x),
+        Math.round(preOcrCropRect.y),
+        outCanvas.width,
+        outCanvas.height,
+        0,
+        0,
+        outCanvas.width,
+        outCanvas.height
+      );
+    }
+    const origName = selectedFiles[0].name.replace(/\.[^.]+$/, "") + "_edited.png";
+    outCanvas.toBlob((blob) => {
+      if (!blob) return;
+      selectedFiles[0] = new File([blob], origName, { type: "image/png" });
+      updateSelectedBadge();
+      preOcrCropModal?.classList.add("hidden");
+      showToast("✂️ Perubahan putar/crop diterapkan! Klik Proses OCR untuk membaca.", "success", 3200);
+    }, "image/png");
+  });
+
+  function renderBatchQueuePreview() {
+    batchQueueObjectUrls.forEach((u) => URL.revokeObjectURL(u));
+    batchQueueObjectUrls = [];
+    if (!batchQueuePreview || !batchQueueList) return;
+    if (uploadMode !== "batch" || !selectedFiles.length) {
+      batchQueuePreview.classList.add("hidden");
+      batchQueueList.innerHTML = "";
+      return;
+    }
+    const totalKB = selectedFiles.reduce((a, f) => a + f.size, 0) / 1024;
+    const totalStr = totalKB >= 1024 ? `${(totalKB / 1024).toFixed(2)} MB` : `${totalKB.toFixed(1)} KB`;
+    if (batchQueueCount) batchQueueCount.textContent = `${selectedFiles.length} file siap diproses (${totalStr})`;
+    batchQueueList.innerHTML = "";
+    selectedFiles.forEach((f, idx) => {
+      const row = document.createElement("div");
+      row.className = "batch-queue-item";
+      const isImg = (f.type || "").startsWith("image/") || /\.(png|jpe?g|webp|bmp|gif)$/i.test(f.name);
+      let thumbHtml = `<div class="batch-q-thumb">PDF</div>`;
+      if (isImg) {
+        const u = URL.createObjectURL(f);
+        batchQueueObjectUrls.push(u);
+        thumbHtml = `<img class="batch-q-thumb" src="${u}" alt="" />`;
+      }
+      const sz = f.size >= 1024 * 1024 ? `${(f.size / (1024 * 1024)).toFixed(2)} MB` : `${(f.size / 1024).toFixed(1)} KB`;
+      row.innerHTML = `
+        ${thumbHtml}
+        <div class="batch-q-info">
+          <div class="batch-q-name" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</div>
+          <div class="batch-q-size">${sz}</div>
+        </div>
+        <button type="button" class="batch-q-rm" data-bq-rm="${idx}" title="Hapus file ini dari antrean">✕</button>
+      `;
+      batchQueueList.appendChild(row);
+    });
+    batchQueuePreview.classList.remove("hidden");
+  }
+
+  function updateSelectedBadge() {
+    if (!selectedFiles.length) {
+      selectedFileBadge.classList.add("hidden");
+      processBtn.disabled = true;
+      renderBatchQueuePreview();
+      updateSinglePreOcrControls();
+      return;
+    }
     if (selectedFiles.length === 1) {
       const f = selectedFiles[0];
       selectedFileBadge.textContent = `${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
@@ -443,6 +890,39 @@
     }
     selectedFileBadge.classList.remove("hidden");
     processBtn.disabled = false;
+    renderBatchQueuePreview();
+    updateSinglePreOcrControls();
+  }
+
+  batchQueueList?.addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-bq-rm]");
+    if (!rm) return;
+    selectedFiles.splice(Number(rm.dataset.bqRm), 1);
+    updateSelectedBadge();
+  });
+  clearBatchQueueBtn?.addEventListener("click", () => {
+    selectedFiles = [];
+    fileInput.value = "";
+    updateSelectedBadge();
+  });
+
+  function setFiles(fileList) {
+    if (!fileList || !fileList.length) return;
+    if (uploadMode === "batch") {
+      // Append newly dropped/picked files without duplicates by name+size
+      const incoming = Array.from(fileList);
+      const seen = new Set(selectedFiles.map((f) => `${f.name}::${f.size}`));
+      incoming.forEach((f) => {
+        const key = `${f.name}::${f.size}`;
+        if (!seen.has(key)) {
+          selectedFiles.push(f);
+          seen.add(key);
+        }
+      });
+    } else {
+      selectedFiles = [fileList[0]];
+    }
+    updateSelectedBadge();
     hideMessages();
   }
 
@@ -683,6 +1163,9 @@
       } else {
         formData.append("file", selectedFiles[0]);
         formData.append("include_preview", "true");
+        if (pdfPageRangeInput && pdfPageRangeInput.value.trim()) {
+          formData.append("page_range", pdfPageRangeInput.value.trim());
+        }
         const res = await apiFetch("/api/ocr", { method: "POST", body: formData });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Gagal memproses OCR.");
@@ -718,6 +1201,7 @@
     resultsContainer.classList.remove("hidden");
     metricsBar.classList.remove("hidden");
     exportActions.classList.remove("hidden");
+    maskPiiPillWrap?.classList.remove("hidden");
     saveCorrectionBtn.classList.toggle("hidden", !lastResult.document_id);
 
     const totalBlocks = lastResult.pages.reduce((acc, p) => acc + p.blocks.length, 0);
@@ -1996,40 +2480,179 @@
     structuredContent.innerHTML = `<p class="muted">Mode <strong>${escapeHtml(s.document_type || "general")}</strong>: ${s.line_count || 0} baris, ${s.block_count || 0} blok teks.</p>`;
   }
 
-  // Render Batch Result
+  // Render Batch Result with KPI Cards, Mini Thumbnails, Search & Full Single-File Workspace Integration
+  const batchKpiRow = document.getElementById("batchKpiRow");
+  const batchResultSearch = document.getElementById("batchResultSearch");
+  const batchWorkspaceBar = document.getElementById("batchWorkspaceBar");
+  const batchWsPos = document.getElementById("batchWsPos");
+  const batchWsTitle = document.getElementById("batchWsTitle");
+  const backToBatchListBtn = document.getElementById("backToBatchListBtn");
+  const batchWsPrevBtn = document.getElementById("batchWsPrevBtn");
+  const batchWsNextBtn = document.getElementById("batchWsNextBtn");
+  let lastBatchItems = [];
+  let activeBatchItemIndex = -1;
+  let batchThumbUrls = [];
+
+  function getOkBatchItems() {
+    return lastBatchItems.filter((x) => x.status === "ok" && x.document_id);
+  }
+
+  function openBatchItemInWorkspace(docId) {
+    const okItems = getOkBatchItems();
+    const idx = okItems.findIndex((x) => String(x.document_id) === String(docId));
+    if (idx < 0) return;
+    const item = okItems[idx];
+    if (!item.result) {
+      // Fallback to modal if result payload not embedded
+      openEditModal(docId);
+      return;
+    }
+    activeBatchItemIndex = idx;
+    lastResult = item.result;
+    lastResult.document_id = item.document_id;
+    currentPageIndex = 0;
+
+    // Switch from Batch Table view -> Full Single-File Workspace (identical features!)
+    batchResultsContainer.classList.add("hidden");
+    batchExportActions.classList.add("hidden");
+    emptyState.classList.add("hidden");
+    resultsContainer.classList.remove("hidden");
+    metricsBar.classList.remove("hidden");
+    exportActions.classList.remove("hidden");
+
+    if (batchWorkspaceBar) {
+      batchWorkspaceBar.classList.remove("hidden");
+      if (batchWsPos) batchWsPos.textContent = `Dokumen ${idx + 1} / ${okItems.length}`;
+      if (batchWsTitle) batchWsTitle.textContent = item.filename || "Dokumen";
+      if (batchWsPrevBtn) batchWsPrevBtn.disabled = idx <= 0;
+      if (batchWsNextBtn) batchWsNextBtn.disabled = idx >= okItems.length - 1;
+    }
+    renderSingleResult();
+    if (typeof refreshWorkflowState === "function") {
+      refreshWorkflowState(item.document_id);
+    }
+  }
+
+  function returnToBatchListView() {
+    activeBatchItemIndex = -1;
+    batchWorkspaceBar?.classList.add("hidden");
+    resultsContainer.classList.add("hidden");
+    exportActions.classList.add("hidden");
+    metricsBar.classList.add("hidden");
+    batchResultsContainer.classList.remove("hidden");
+    batchExportActions.classList.remove("hidden");
+    maskPiiPillWrap?.classList.remove("hidden");
+  }
+
+  backToBatchListBtn?.addEventListener("click", returnToBatchListView);
+  batchWsPrevBtn?.addEventListener("click", () => {
+    const okItems = getOkBatchItems();
+    if (activeBatchItemIndex > 0) openBatchItemInWorkspace(okItems[activeBatchItemIndex - 1].document_id);
+  });
+  batchWsNextBtn?.addEventListener("click", () => {
+    const okItems = getOkBatchItems();
+    if (activeBatchItemIndex >= 0 && activeBatchItemIndex < okItems.length - 1) {
+      openBatchItemInWorkspace(okItems[activeBatchItemIndex + 1].document_id);
+    }
+  });
+
+  async function loadBatchRowThumbnail(docId, holderEl) {
+    try {
+      const res = await apiFetch(`/api/history/${docId}/preview`);
+      if (!res.ok) return;
+      const u = URL.createObjectURL(await res.blob());
+      batchThumbUrls.push(u);
+      holderEl.innerHTML = `<img src="${u}" alt="Preview" style="width:100%;height:100%;object-fit:cover;border-radius:7px;display:block;" />`;
+    } catch { /* keep placeholder */ }
+  }
+
+  function renderBatchTableRows() {
+    batchThumbUrls.forEach((u) => URL.revokeObjectURL(u));
+    batchThumbUrls = [];
+    const q = (batchResultSearch?.value || "").trim().toLowerCase();
+    const filtered = lastBatchItems.filter((it) => !q || String(it.filename || "").toLowerCase().includes(q));
+    batchTableBody.innerHTML = "";
+    if (!filtered.length) {
+      batchTableBody.innerHTML = `<tr><td colspan="8" class="muted" style="text-align:center;padding:20px;">Tidak ada dokumen yang cocok dengan pencarian.</td></tr>`;
+      return;
+    }
+    filtered.forEach((item, idx) => {
+      const tr = document.createElement("tr");
+      const statusBadge = item.status === "ok"
+        ? `<span class="badge badge-ok">Berhasil</span>`
+        : `<span class="badge badge-err">Gagal</span>`;
+      const confVal = item.avg_confidence != null ? item.avg_confidence * 100 : null;
+      const confCls = confVal == null ? "" : confVal >= 95 ? "badge-ok" : confVal >= 85 ? "badge-warn" : "badge-err";
+      const confHtml = confVal != null ? `<span class="badge ${confCls}">${confVal.toFixed(1)}%</span>` : "—";
+      const thumbCell = item.document_id
+        ? `<div class="batch-row-thumb" data-open-doc="${item.document_id}" title="Klik untuk Preview Besar">📄</div>`
+        : `<div class="batch-row-thumb" style="opacity:0.45;cursor:default;">✕</div>`;
+      tr.innerHTML = `
+        <td>${idx + 1}</td>
+        <td>${thumbCell}</td>
+        <td><strong>${escapeHtml(item.filename)}</strong></td>
+        <td>${statusBadge}</td>
+        <td>${item.processed_pages ?? "—"}</td>
+        <td>${confHtml}</td>
+        <td>${item.elapsed_seconds != null ? item.elapsed_seconds.toFixed(2) + " dtk" : "—"}</td>
+        <td style="white-space:nowrap;">${item.document_id ? `<button class="btn btn-primary btn-sm" data-open-doc="${item.document_id}">👁️ Preview / Edit</button>` : `<span style="color:#dc2626;font-size:12px;">${escapeHtml(item.error || "Gagal")}</span>`}</td>
+      `;
+      batchTableBody.appendChild(tr);
+      if (item.document_id) {
+        const holder = tr.querySelector(".batch-row-thumb");
+        if (holder) {
+          const b64 = item.result && item.result.pages && item.result.pages[0] && item.result.pages[0].preview_base64;
+          if (b64) {
+            holder.innerHTML = `<img src="data:image/jpeg;base64,${b64}" alt="Preview" style="width:100%;height:100%;object-fit:cover;border-radius:7px;display:block;" />`;
+          } else {
+            loadBatchRowThumbnail(item.document_id, holder);
+          }
+        }
+      }
+    });
+  }
+
+  batchResultSearch?.addEventListener("input", renderBatchTableRows);
+
   function renderBatchResult(data) {
     const batch = data.batch;
     lastBatchId = batch.id;
+    lastBatchItems = data.items || [];
+    activeBatchItemIndex = -1;
+    batchWorkspaceBar?.classList.add("hidden");
     emptyState.classList.add("hidden");
     resultsContainer.classList.add("hidden");
     exportActions.classList.add("hidden");
     metricsBar.classList.add("hidden");
     batchResultsContainer.classList.remove("hidden");
     batchExportActions.classList.remove("hidden");
+    maskPiiPillWrap?.classList.remove("hidden");
 
-    batchSummaryBanner.textContent = `${batch.name} • Selesai: ${batch.completed_files}/${batch.total_files} • Gagal: ${batch.failed_files} • Jenis: ${batch.doc_type.toUpperCase()}`;
-    batchTableBody.innerHTML = "";
-    (data.items || []).forEach((item, idx) => {
-      const tr = document.createElement("tr");
-      const statusBadge = item.status === "ok"
-        ? `<span class="badge badge-ok">Berhasil</span>`
-        : `<span class="badge badge-err">Gagal</span>`;
-      tr.innerHTML = `
-        <td>${idx + 1}</td>
-        <td>${escapeHtml(item.filename)}</td>
-        <td>${statusBadge}</td>
-        <td>${item.processed_pages ?? "—"}</td>
-        <td>${item.avg_confidence != null ? (item.avg_confidence * 100).toFixed(1) + "%" : "—"}</td>
-        <td>${item.elapsed_seconds != null ? item.elapsed_seconds.toFixed(2) + " dtk" : "—"}</td>
-        <td>${item.document_id ? `<button class="btn btn-outline btn-sm" data-open-doc="${item.document_id}">Lihat / Edit</button>` : escapeHtml(item.error || "")}</td>
+    const okItems = lastBatchItems.filter((x) => x.status === "ok" && x.avg_confidence != null);
+    const avgConf = okItems.length
+      ? (okItems.reduce((a, x) => a + Number(x.avg_confidence || 0), 0) / okItems.length) * 100
+      : 0;
+    const totalSec = lastBatchItems.reduce((a, x) => a + Number(x.elapsed_seconds || 0), 0);
+
+    batchSummaryBanner.innerHTML = `
+      <span>📦 ${escapeHtml(batch.name)} • Jenis: <code>${escapeHtml(batch.doc_type.toUpperCase())}</code></span>
+      <span style="font-size:12px;font-weight:600;color:#4338ca;">Total waktu proses: ${totalSec.toFixed(1)} detik</span>
+    `;
+    if (batchKpiRow) {
+      batchKpiRow.innerHTML = `
+        <div class="batch-kpi-card"><div class="batch-kpi-lbl">Total File</div><div class="batch-kpi-val">${batch.total_files}</div></div>
+        <div class="batch-kpi-card"><div class="batch-kpi-lbl">Berhasil</div><div class="batch-kpi-val" style="color:#059669;">${batch.completed_files}</div></div>
+        <div class="batch-kpi-card"><div class="batch-kpi-lbl">Gagal</div><div class="batch-kpi-val" style="color:${batch.failed_files > 0 ? "#dc2626" : "#64748b"};">${batch.failed_files}</div></div>
+        <div class="batch-kpi-card"><div class="batch-kpi-lbl">Rata-rata Akurasi</div><div class="batch-kpi-val" style="color:#4f46e5;">${avgConf.toFixed(1)}%</div></div>
       `;
-      batchTableBody.appendChild(tr);
-    });
+    }
+    if (batchResultSearch) batchResultSearch.value = "";
+    renderBatchTableRows();
   }
 
   batchTableBody.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-open-doc]");
-    if (btn) openEditModal(btn.dataset.openDoc);
+    if (btn) openBatchItemInWorkspace(btn.dataset.openDoc);
   });
 
   // Batch export
@@ -2053,10 +2676,14 @@
   }
 
   document.getElementById("exportBatchXlsxBtn").addEventListener("click", () => {
-    if (lastBatchId) downloadAuthBlob(`/api/batches/${lastBatchId}/export/xlsx`, `batch_${lastBatchId.slice(0, 8)}.xlsx`);
+    if (!lastBatchId) return;
+    const m = isMaskPiiEnabled();
+    downloadAuthBlob(`/api/batches/${lastBatchId}/export/xlsx?mask_pii=${m}`, `batch_${lastBatchId.slice(0, 8)}${m ? "_masked" : ""}.xlsx`);
   });
   document.getElementById("exportBatchJsonBtn").addEventListener("click", () => {
-    if (lastBatchId) downloadAuthBlob(`/api/batches/${lastBatchId}/export/json`, `batch_${lastBatchId.slice(0, 8)}.json`);
+    if (!lastBatchId) return;
+    const m = isMaskPiiEnabled();
+    downloadAuthBlob(`/api/batches/${lastBatchId}/export/json?mask_pii=${m}`, `batch_${lastBatchId.slice(0, 8)}${m ? "_masked" : ""}.json`);
   });
 
   // Single exports & tabs
@@ -2095,13 +2722,15 @@
     const oldLabel = btnEl ? btnEl.textContent : "";
     if (btnEl) { btnEl.disabled = true; btnEl.textContent = "..."; }
     try {
+      const m = isMaskPiiEnabled();
       const payload = {
         ...lastResult,
+        mask_pii: m,
         pages: fmt === "pdf"
           ? lastResult.pages
           : lastResult.pages.map(({ preview_base64, ...rest }) => rest),
       };
-      const res = await apiFetch(`/api/export/${fmt}`, {
+      const res = await apiFetch(`/api/export/${fmt}?mask_pii=${m}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -2281,27 +2910,134 @@
       recheckBtn.addEventListener("click", () => refreshWorkflowState());
       actionsWrap.appendChild(recheckBtn);
 
-      if (!canExport && lastResult.document_id) {
-        if (wf.valid) {
-          const finBtn = document.createElement("button");
-          finBtn.type = "button";
-          finBtn.className = "btn btn-success btn-sm";
-          finBtn.textContent = "✅ Finalisasi & Buka Export";
-          finBtn.addEventListener("click", () => runWorkflowFinalize("finalize", finBtn));
-          actionsWrap.appendChild(finBtn);
-        } else {
-          const subBtn = document.createElement("button");
-          subBtn.type = "button";
-          subBtn.className = "btn btn-secondary btn-sm";
-          subBtn.textContent = "📨 Ajukan Approval Admin";
-          subBtn.addEventListener("click", () => runWorkflowFinalize("submit_approval", subBtn));
-          actionsWrap.appendChild(subBtn);
+      const activeStep = wf.active_step || null;
+      const isRejected = wf.verification_status === "rejected";
+      const totalRev = Number(wf.total_review_steps || 0);
+      const curRevPos = Number(wf.current_review_pos || 0);
+      const extDests = ((wf.workflow && wf.workflow.export_destinations) || []).filter((d) => d && d.enabled !== false);
+
+      if (lastResult.document_id) {
+        if (isRejected) {
+          const resetBtn = document.createElement("button");
+          resetBtn.type = "button";
+          resetBtn.className = "btn btn-outline btn-sm";
+          resetBtn.textContent = "🔄 Mulai Ulang Alur";
+          resetBtn.addEventListener("click", () => runWorkflowTransition("reset", "", resetBtn));
+          actionsWrap.appendChild(resetBtn);
+        } else if (!canExport) {
+          if (activeStep && totalRev > 0) {
+            const appBtn = document.createElement("button");
+            appBtn.type = "button";
+            appBtn.className = "btn btn-success btn-sm";
+            appBtn.textContent = `✅ Setujui: ${activeStep.label} (${curRevPos + 1}/${totalRev})`;
+            appBtn.addEventListener("click", () => runWorkflowTransition("approve", "", appBtn));
+            actionsWrap.appendChild(appBtn);
+
+            if (activeStep.allow_reject !== false) {
+              const rejBtn = document.createElement("button");
+              rejBtn.type = "button";
+              rejBtn.className = "btn btn-danger btn-sm";
+              rejBtn.textContent = "❌ Tolak (Reject)";
+              rejBtn.addEventListener("click", () => {
+                const reason = prompt(`Alasan menolak tahap "${activeStep.label}":`, "Data belum sesuai dokumen asli");
+                if (reason !== null) runWorkflowTransition("reject", reason, rejBtn);
+              });
+              actionsWrap.appendChild(rejBtn);
+            }
+          } else if (wf.valid) {
+            const finBtn = document.createElement("button");
+            finBtn.type = "button";
+            finBtn.className = "btn btn-success btn-sm";
+            finBtn.textContent = "✅ Finalisasi & Buka Export";
+            finBtn.addEventListener("click", () => runWorkflowFinalize("finalize", finBtn));
+            actionsWrap.appendChild(finBtn);
+          } else {
+            const subBtn = document.createElement("button");
+            subBtn.type = "button";
+            subBtn.className = "btn btn-secondary btn-sm";
+            subBtn.textContent = "📨 Ajukan Approval Admin";
+            subBtn.addEventListener("click", () => runWorkflowFinalize("submit_approval", subBtn));
+            actionsWrap.appendChild(subBtn);
+          }
+        } else if (extDests.length > 0) {
+          const pushBtn = document.createElement("button");
+          pushBtn.type = "button";
+          pushBtn.className = "btn btn-primary btn-sm";
+          pushBtn.textContent = `🚀 Kirim ke Tujuan Export (${extDests.length})`;
+          pushBtn.addEventListener("click", async () => {
+            pushBtn.disabled = true; pushBtn.textContent = "⏳ Mengirim...";
+            try {
+              const r = await apiFetch(`/api/history/${lastResult.document_id}/dispatch-export`, { method: "POST" });
+              const d = await r.json();
+              const summary = (d.results || []).map((x) => `${x.ok ? "✅" : "❌"} ${x.name}: ${x.detail}`).join(" • ");
+              showToast(summary || "Export terkirim!", (d.results || []).every((x) => x.ok) ? "success" : "error", 5000);
+            } catch {
+              showToast("Gagal mengirim export ke tujuan eksternal.", "error");
+            } finally {
+              pushBtn.disabled = false; pushBtn.textContent = `🚀 Kirim ke Tujuan Export (${extDests.length})`;
+            }
+          });
+          actionsWrap.appendChild(pushBtn);
         }
       }
 
       workflowValidationPanel.appendChild(checksWrap);
       workflowValidationPanel.appendChild(actionsWrap);
+
+      // Show approval/rejection audit history trail inside Workflow Bar if present
+      const hist = (wf.workflow_state && Array.isArray(wf.workflow_state.history)) ? wf.workflow_state.history : [];
+      if (hist.length) {
+        const histDiv = document.createElement("div");
+        histDiv.style.cssText = "width:100%;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1;font-size:11.5px;color:#475569;display:flex;gap:8px;flex-wrap:wrap;";
+        histDiv.innerHTML = `<strong style="color:#334155;">Riwayat Alur:</strong>` + hist.slice(-4).map((h) => {
+          const ico = h.action === "approve" ? "✅" : h.action === "reject" ? "❌" : "🔄";
+          const col = h.action === "reject" ? "#b91c1c" : "#047857";
+          return `<span style="background:#fff;border:1px solid #e2e8f0;padding:2px 7px;border-radius:6px;color:${col};">${ico} <strong>${escapeHtml(h.step_label || h.action)}</strong> oleh ${escapeHtml(h.actor)}${h.note ? ` — "${escapeHtml(h.note)}"` : ""}</span>`;
+        }).join("");
+        workflowValidationPanel.appendChild(histDiv);
+      }
     } catch {}
+  }
+
+  async function runWorkflowTransition(action, note, btnEl) {
+    if (!lastResult || !lastResult.document_id) return;
+    syncCurrentEditsToResult();
+    const page = (lastResult.pages && lastResult.pages[currentPageIndex]) || {};
+    const oldTxt = btnEl ? btnEl.textContent : "";
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = "⏳ Memproses..."; }
+    try {
+      const res = await apiFetch(`/api/workflow/${lastResult.document_id}/transition`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          note: note || "",
+          doc_type: lastResult.doc_type,
+          full_text: lastResult.pages.map((p) => p.full_text || "").join("\n\n"),
+          structured_data: page.structured || {},
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Gagal memproses tahap workflow.");
+      lastResult.verification_status = data.verification_status;
+      if (data.status === "step_approved") {
+        showToast(`✅ Tahap disetujui! Lanjut ke: ${data.next_step?.label || "Verifikator berikutnya"}.`, "success", 3600);
+      } else if (data.status === "finalized") {
+        const dispMsg = (data.dispatch_results || []).length
+          ? " • Auto-Export: " + data.dispatch_results.map((x) => `${x.ok ? "✅" : "❌"} ${x.name}`).join(", ")
+          : "";
+        showSuccess(`✅ Seluruh tahap disetujui & Export terbuka!${dispMsg}`);
+      } else if (data.status === "rejected") {
+        showToast(`❌ Dokumen ditolak (${data.reject_action || "reject"}).`, "error", 3800);
+      } else {
+        showToast("🔄 Alur workflow di-reset ke tahap awal.", "info", 3000);
+      }
+      await refreshWorkflowState();
+    } catch (err) {
+      showError(err.message || "Gagal memproses tahap workflow.");
+    } finally {
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = oldTxt; }
+    }
   }
 
   async function runWorkflowFinalize(action, btnEl) {
@@ -2387,17 +3123,174 @@
     } catch {}
   }
 
+  // ==================== XL BATCH PREVIEW & EDIT MODAL ====================
+  const editModalPreviewImg = document.getElementById("editModalPreviewImg");
+  const editModalNoImg = document.getElementById("editModalNoImg");
+  const editZoomLabel = document.getElementById("editZoomLabel");
+  const editFieldsFormWrap = document.getElementById("editFieldsFormWrap");
+  const batchModalPos = document.getElementById("batchModalPos");
+  const batchModalPrevBtn = document.getElementById("batchModalPrevBtn");
+  const batchModalNextBtn = document.getElementById("batchModalNextBtn");
+  let editZoomScale = 0;
+  let editRotation = 0;
+  let editPreviewObjectUrl = null;
+
+  function applyEditPreviewTransform() {
+    if (!editModalPreviewImg || editModalPreviewImg.classList.contains("hidden")) return;
+    if (editZoomScale === 0) {
+      editModalPreviewImg.classList.remove("zoomed");
+      editModalPreviewImg.style.width = "100%";
+      if (editZoomLabel) editZoomLabel.textContent = "Fit";
+    } else {
+      editModalPreviewImg.classList.add("zoomed");
+      const natW = editModalPreviewImg.naturalWidth || 900;
+      editModalPreviewImg.style.width = `${Math.round(natW * editZoomScale)}px`;
+      if (editZoomLabel) editZoomLabel.textContent = `${Math.round(editZoomScale * 100)}%`;
+    }
+    editModalPreviewImg.style.transform = editRotation ? `rotate(${editRotation}deg)` : "";
+  }
+
+  document.getElementById("editZoomIn")?.addEventListener("click", () => {
+    editZoomScale = editZoomScale === 0 ? 1.25 : Math.min(3.0, +(editZoomScale + 0.25).toFixed(2));
+    applyEditPreviewTransform();
+  });
+  document.getElementById("editZoomOut")?.addEventListener("click", () => {
+    editZoomScale = editZoomScale === 0 ? 0.75 : Math.max(0.4, +(editZoomScale - 0.25).toFixed(2));
+    applyEditPreviewTransform();
+  });
+  document.getElementById("editZoomFit")?.addEventListener("click", () => { editZoomScale = 0; applyEditPreviewTransform(); });
+  document.getElementById("editZoom100")?.addEventListener("click", () => { editZoomScale = 1.0; applyEditPreviewTransform(); });
+  document.getElementById("editRotateBtn")?.addEventListener("click", () => { editRotation = (editRotation + 90) % 360; applyEditPreviewTransform(); });
+  editModalPreviewImg?.addEventListener("click", () => { editZoomScale = editZoomScale === 0 ? 1.5 : 0; applyEditPreviewTransform(); });
+
+  function switchEditModalTab(tabKey) {
+    document.querySelectorAll("#editModalTabs .editor-tab-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.etab === tabKey);
+    });
+    document.getElementById("editTabFields")?.classList.toggle("hidden", tabKey !== "fields");
+    document.getElementById("editTabJson")?.classList.toggle("hidden", tabKey !== "json");
+    document.getElementById("editTabText")?.classList.toggle("hidden", tabKey !== "text");
+    if (tabKey === "fields") renderEditFieldsFormFromJson();
+  }
+  document.getElementById("editModalTabs")?.addEventListener("click", (e) => {
+    const b = e.target.closest(".editor-tab-btn");
+    if (b) switchEditModalTab(b.dataset.etab);
+  });
+
+  function renderEditFieldsFormFromJson() {
+    if (!editFieldsFormWrap) return;
+    let parsed = {};
+    try { parsed = JSON.parse(editStructuredJson.value || "{}"); } catch { parsed = {}; }
+    const fields = parsed.fields && typeof parsed.fields === "object" ? parsed.fields : {};
+    const keys = Object.keys(fields);
+    if (!keys.length) {
+      editFieldsFormWrap.innerHTML = `<p class="muted" style="padding:12px;">Dokumen ini tidak memiliki field terstruktur. Gunakan tab <strong>Teks Lengkap (OCR)</strong> atau <strong>JSON</strong>.</p>`;
+      return;
+    }
+    editFieldsFormWrap.innerHTML = keys.map((k) => {
+      const rawVal = fields[k];
+      const strVal = rawVal === null || rawVal === undefined ? "" : String(rawVal);
+      const emptyCls = !strVal.trim() ? "field-empty-warn" : "";
+      const label = k.replace(/_/g, " ");
+      return `
+        <div class="edit-field-row">
+          <label for="u_ef_${escapeHtml(k)}">${escapeHtml(label)}</label>
+          <input id="u_ef_${escapeHtml(k)}" data-ef-key="${escapeHtml(k)}" type="text" class="${emptyCls}" value="${escapeHtml(strVal)}" placeholder="(kosong)" />
+        </div>
+      `;
+    }).join("");
+  }
+
+  editFieldsFormWrap?.addEventListener("input", (e) => {
+    const inp = e.target.closest("[data-ef-key]");
+    if (!inp) return;
+    const key = inp.dataset.efKey;
+    const val = inp.value;
+    inp.classList.toggle("field-empty-warn", !val.trim());
+    try {
+      const parsed = JSON.parse(editStructuredJson.value || "{}");
+      if (!parsed.fields || typeof parsed.fields !== "object") parsed.fields = {};
+      parsed.fields[key] = val.trim() ? val : null;
+      editStructuredJson.value = JSON.stringify(parsed, null, 2);
+    } catch {}
+  });
+
+  function getBatchDocIds() {
+    return lastBatchItems.filter((x) => x.document_id).map((x) => x.document_id);
+  }
+
+  function updateBatchModalNav(docId) {
+    const ids = getBatchDocIds();
+    const idx = ids.indexOf(docId);
+    const hasNav = ids.length > 1 && idx >= 0;
+    if (batchModalPos) {
+      batchModalPos.textContent = hasNav ? `Dokumen ${idx + 1} / ${ids.length}` : "";
+      batchModalPos.classList.toggle("hidden", !hasNav);
+    }
+    if (batchModalPrevBtn) {
+      batchModalPrevBtn.classList.toggle("hidden", !hasNav);
+      batchModalPrevBtn.disabled = idx <= 0;
+    }
+    if (batchModalNextBtn) {
+      batchModalNextBtn.classList.toggle("hidden", !hasNav);
+      batchModalNextBtn.disabled = idx < 0 || idx >= ids.length - 1;
+    }
+  }
+
+  batchModalPrevBtn?.addEventListener("click", () => {
+    const ids = getBatchDocIds();
+    const idx = ids.indexOf(editingDocId);
+    if (idx > 0) openEditModal(ids[idx - 1]);
+  });
+  batchModalNextBtn?.addEventListener("click", () => {
+    const ids = getBatchDocIds();
+    const idx = ids.indexOf(editingDocId);
+    if (idx >= 0 && idx < ids.length - 1) openEditModal(ids[idx + 1]);
+  });
+
   async function openEditModal(docId) {
     editingDocId = docId;
+    editZoomScale = 0;
+    editRotation = 0;
     editModalMsg.classList.add("hidden");
     editModalErr.classList.add("hidden");
+    if (editPreviewObjectUrl) {
+      URL.revokeObjectURL(editPreviewObjectUrl);
+      editPreviewObjectUrl = null;
+    }
+    if (editModalPreviewImg) editModalPreviewImg.classList.add("hidden");
+    if (editModalNoImg) {
+      editModalNoImg.innerHTML = `<div style="font-size:28px;opacity:0.7;margin-bottom:6px;">🖼️</div><div style="font-weight:600;color:#e2e8f0;">Memuat preview gambar...</div>`;
+      editModalNoImg.classList.remove("hidden");
+    }
+
     const res = await apiFetch(`/api/history/${docId}`);
     const doc = await res.json();
     editModalTitle.textContent = doc.filename;
     editModalMeta.textContent = `Jenis: ${doc.doc_type.toUpperCase()} • Akurasi: ${(doc.avg_confidence * 100).toFixed(1)}% • Dibuat: ${formatDate(doc.created_at)}`;
     editFullText.value = doc.full_text || "";
     editStructuredJson.value = JSON.stringify(doc.structured_data || {}, null, 2);
+    renderEditFieldsFormFromJson();
+    switchEditModalTab("fields");
+    updateBatchModalNav(docId);
     editModal.classList.remove("hidden");
+
+    if (doc.has_preview && editModalPreviewImg) {
+      try {
+        const imgRes = await apiFetch(`/api/history/${docId}/preview`);
+        if (imgRes.ok) {
+          editPreviewObjectUrl = URL.createObjectURL(await imgRes.blob());
+          editModalPreviewImg.onload = () => applyEditPreviewTransform();
+          editModalPreviewImg.src = editPreviewObjectUrl;
+          editModalPreviewImg.classList.remove("hidden");
+          editModalNoImg?.classList.add("hidden");
+          return;
+        }
+      } catch {}
+    }
+    if (editModalNoImg) {
+      editModalNoImg.innerHTML = `<div style="font-size:28px;opacity:0.7;margin-bottom:6px;">🖼️</div><div style="font-weight:600;color:#e2e8f0;">Preview gambar tidak tersedia untuk dokumen ini.</div>`;
+    }
   }
 
   if (closeEditModal) closeEditModal.addEventListener("click", () => editModal.classList.add("hidden"));
@@ -2442,9 +3335,11 @@
   const mTxt = document.getElementById("modalExpTxt");
   const mJson = document.getElementById("modalExpJson");
   const mXlsx = document.getElementById("modalExpXlsx");
+  const mPdf = document.getElementById("modalExpPdf");
   if (mTxt) mTxt.addEventListener("click", () => editingDocId && downloadAuthBlob(`/api/history/${editingDocId}/export/txt`, `${editModalTitle.textContent}.txt`));
   if (mJson) mJson.addEventListener("click", () => editingDocId && downloadAuthBlob(`/api/history/${editingDocId}/export/json`, `${editModalTitle.textContent}.json`));
   if (mXlsx) mXlsx.addEventListener("click", () => editingDocId && downloadAuthBlob(`/api/history/${editingDocId}/export/xlsx`, `${editModalTitle.textContent}.xlsx`));
+  if (mPdf) mPdf.addEventListener("click", () => editingDocId && downloadAuthBlob(`/api/history/${editingDocId}/export/pdf`, `${editModalTitle.textContent}_searchable.pdf`));
 
   function formatDate(iso) {
     if (!iso) return "—";

@@ -47,3 +47,11 @@ ALLOWED_EXTENSIONS = ALLOWED_IMAGE_EXTENSIONS | ALLOWED_PDF_EXTENSIONS
 
 # CPU thread tuning for ONNX Runtime (0 = auto)
 CPU_THREADS = int(os.getenv("OCR_CPU_THREADS", "0"))
+
+# Security hardening settings (strict same-origin by default; set OCR_CORS_ORIGINS in .env if cross-origin needed)
+CORS_ORIGINS = [
+    o.strip()
+    for o in os.getenv("OCR_CORS_ORIGINS", "").split(",")
+    if o.strip()
+]
+OCR_RATE_LIMIT_PER_MIN = int(os.getenv("OCR_RATE_LIMIT_PER_MIN", "60"))

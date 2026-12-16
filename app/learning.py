@@ -350,23 +350,49 @@ def extract_with_template(
     field_winners: Dict[str, Any] = {}
     roi_blocks: List[Dict[str, Any]] = []
 
+    full_blocks_cache: Optional[List[Dict[str, Any]]] = None
+
     for item in template.get("fields_schema") or []:
         fname = str(item.get("name", "")).strip()
         if not fname:
             continue
+        anchor_text = str(item.get("anchor_text") or "").strip()
+        anchor_dir = str(item.get("anchor_direction") or "right").strip().lower()
+        ftype = str(item.get("field_type", "text")).lower()
+
+        val = ""
+        conf = 0.0
+        src = "template_crop"
+
+        # Smart Anchor-Based Extraction (shift-resistant) when anchor_text is configured
+        if anchor_text:
+            try:
+                from app.smart_idp import extract_anchor_zone_value
+
+                if full_blocks_cache is None:
+                    paddle = get_ocr_engine("paddleocr")
+                    full_blocks_cache = paddle.predict(image) or []
+                anc_val = extract_anchor_zone_value(full_blocks_cache, anchor_text, direction=anchor_dir)
+                if anc_val:
+                    val = anc_val
+                    conf = 0.92
+                    src = f"smart_anchor:{anchor_dir}"
+            except Exception:
+                pass
+
         x1 = max(0, min(w - 1, int(float(item.get("x1", 0.0)) * w)))
         y1 = max(0, min(h - 1, int(float(item.get("y1", 0.0)) * h)))
         x2 = max(x1 + 1, min(w, int(float(item.get("x2", 1.0)) * w)))
         y2 = max(y1 + 1, min(h, int(float(item.get("y2", 1.0)) * h)))
-        ftype = str(item.get("field_type", "text")).lower()
 
-        crop = image[y1:y2, x1:x2]
-        if crop.size == 0 or crop.shape[0] < 6 or crop.shape[1] < 6:
-            fields[fname] = None
-            continue
+        if not val:
+            crop = image[y1:y2, x1:x2]
+            if crop.size == 0 or crop.shape[0] < 6 or crop.shape[1] < 6:
+                fields[fname] = None
+                continue
+            upscaled = cv2.resize(crop, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
+            val, conf, src = _ocr_template_crop(upscaled, engine_key=engine_key, field_type=ftype)
 
-        upscaled = cv2.resize(crop, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
-        val, conf, src = _ocr_template_crop(upscaled, engine_key=engine_key, field_type=ftype)
         fields[fname] = val or None
         field_winners[fname] = {
             "winner_source": src,

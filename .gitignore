@@ -11,3 +11,6 @@ storage/
 loadbalancer/results/
 *.log
 *.zip
+*.pem
+*private*.key
+scripts/generate_license.py

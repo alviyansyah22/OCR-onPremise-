@@ -42,19 +42,65 @@ def load_image_from_bytes(data: bytes) -> np.ndarray:
     return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
 
 
+def parse_page_range(
+    page_range: Optional[str], total_pages: int, max_pages: int = 30
+) -> List[int]:
+    """Parse 1-based PDF page range string (e.g. '1-3, 5') into sorted 0-based indices."""
+    if not page_range or not str(page_range).strip():
+        return list(range(min(total_pages, max_pages)))
+    selected: List[int] = []
+    seen: set[int] = set()
+    for part in str(page_range).replace(";", ",").split(","):
+        token = part.strip()
+        if not token:
+            continue
+        if "-" in token:
+            pieces = token.split("-", 1)
+            try:
+                start = max(1, int(pieces[0].strip()))
+                end = min(total_pages, int(pieces[1].strip()))
+            except ValueError as exc:
+                raise ValueError(
+                    f"Format rentang halaman PDF tidak valid: '{token}'. Gunakan contoh: 1-3, 5"
+                ) from exc
+            if start > end:
+                start, end = end, start
+            for p in range(start, end + 1):
+                idx = p - 1
+                if 0 <= idx < total_pages and idx not in seen:
+                    seen.add(idx)
+                    selected.append(idx)
+        else:
+            try:
+                p = int(token)
+            except ValueError as exc:
+                raise ValueError(
+                    f"Nomor halaman PDF tidak valid: '{token}'. Gunakan contoh: 1-3, 5"
+                ) from exc
+            idx = p - 1
+            if 0 <= idx < total_pages and idx not in seen:
+                seen.add(idx)
+                selected.append(idx)
+    if not selected:
+        raise ValueError(
+            f"Rentang halaman '{page_range}' di luar jumlah halaman PDF (total {total_pages} halaman)."
+        )
+    return selected[:max_pages]
+
+
 def render_pdf_to_images(
-    data: bytes, dpi: int = 200, max_pages: int = 30
+    data: bytes, dpi: int = 200, max_pages: int = 30, page_range: Optional[str] = None
 ) -> Tuple[List[np.ndarray], int]:
-    """Render PDF pages to BGR numpy arrays using PyMuPDF (no Poppler needed)."""
+    """Render selected PDF pages to BGR numpy arrays using PyMuPDF (no Poppler needed)."""
     doc = pymupdf.open(stream=data, filetype="pdf")
     total_pages = len(doc)
-    pages_to_render = min(total_pages, max_pages)
+    indices = parse_page_range(page_range, total_pages=total_pages, max_pages=max_pages)
     zoom = dpi / 72.0
     matrix = pymupdf.Matrix(zoom, zoom)
 
     images: List[np.ndarray] = []
     try:
-        for page_idx in range(pages_to_render):
+        for page_idx in indices:
             page = doc.load_page(page_idx)
             pix = page.get_pixmap(matrix=matrix, alpha=False)
             img_rgb = np.frombuffer(pix.samples, dtype=np.uint8).reshape(

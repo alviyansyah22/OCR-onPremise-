@@ -15,22 +15,44 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
+import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from http.cookiejar import DefaultCookiePolicy
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
-from fastapi import FastAPI, HTTPException, Request, Response
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from requests.adapters import HTTPAdapter
 
 LB_DIR = Path(__file__).resolve().parent
+load_dotenv(LB_DIR.parent / ".env")
 CONFIG_PATH = LB_DIR / "workers.json"
+
+LB_ADMIN_USER = os.getenv("LB_ADMIN_USER") or os.getenv("OCR_ADMIN_USERNAME", "admin")
+LB_ADMIN_PASS = os.getenv("LB_ADMIN_PASS") or os.getenv("OCR_ADMIN_PASSWORD", "Admin@1234")
+_BASIC_AUTH = HTTPBasic()
+
+
+def require_lb_admin(creds: HTTPBasicCredentials = Depends(_BASIC_AUTH)) -> str:
+    ok_u = secrets.compare_digest(creds.username.encode("utf-8"), LB_ADMIN_USER.encode("utf-8"))
+    ok_p = secrets.compare_digest(creds.password.encode("utf-8"), LB_ADMIN_PASS.encode("utf-8"))
+    if not (ok_u and ok_p):
+        raise HTTPException(
+            status_code=401,
+            detail="Autentikasi Admin diperlukan untuk mengakses Dashboard Load Balancer.",
+            headers={"WWW-Authenticate": 'Basic realm="OCR Load Balancer Admin"'},
+        )
+    return creds.username
 
 HOP_BY_HOP_HEADERS = {
     "connection",
@@ -43,7 +65,20 @@ HOP_BY_HOP_HEADERS = {
     "upgrade",
     "host",
     "content-length",
+    "content-encoding",
+    "date",
+    "server",
 }
+
+
+class _NoCookiePolicy(DefaultCookiePolicy):
+    """Prevent requests.Session from storing/leaking HttpOnly cookies across clients."""
+
+    def set_ok(self, cookie, request):
+        return False
+
+    def return_ok(self, cookie, request):
+        return False
 
 
 @dataclass
@@ -90,6 +125,7 @@ class ClusterState:
         self._job_sticky: Dict[str, tuple[str, float]] = {}
         self.started_at: str = datetime.now(timezone.utc).isoformat()
         self.session = requests.Session()
+        self.session.cookies.set_policy(_NoCookiePolicy())
         adapter = HTTPAdapter(pool_connections=32, pool_maxsize=64)
         self.session.mount("http://", adapter)
         self.session.mount("https://", adapter)
@@ -214,11 +250,17 @@ async def lifespan(_app: FastAPI):
             pass
 
 
-app = FastAPI(title="OCR On-Premise Load Balancer", lifespan=lifespan)
+app = FastAPI(
+    title="OCR On-Premise Load Balancer",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=lifespan,
+)
 
 
 @app.get("/lb/status")
-def lb_status() -> Dict[str, Any]:
+def lb_status(_admin: str = Depends(require_lb_admin)) -> Dict[str, Any]:
     with STATE.lock:
         workers = [w.to_dict() for w in STATE.workers]
     total_reqs = sum(w["total_requests"] for w in workers)
@@ -234,15 +276,15 @@ def lb_status() -> Dict[str, Any]:
 
 
 @app.post("/lb/reload")
-def lb_reload() -> Dict[str, Any]:
+def lb_reload(_admin: str = Depends(require_lb_admin)) -> Dict[str, Any]:
     STATE.load_config()
     STATE.check_all_health()
-    return {"status": "reloaded", **lb_status()}
+    return {"status": "reloaded", **lb_status(_admin)}
 
 
 @app.get("/lb/dashboard", response_class=HTMLResponse)
-def lb_dashboard() -> str:
-    return """<!DOCTYPE html>
+def lb_dashboard(_admin: str = Depends(require_lb_admin)) -> HTMLResponse:
+    html = """<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8" />
@@ -327,6 +369,14 @@ def lb_dashboard() -> str:
   </script>
 </body>
 </html>"""
+    return HTMLResponse(
+        content=html,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
 
 
 def _extract_job_id_from_body(body: bytes) -> str:
@@ -338,6 +388,8 @@ def _extract_job_id_from_body(body: bytes) -> str:
 
 @app.api_route("/{full_path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
 async def proxy_all(full_path: str, request: Request) -> Response:
+    if request.method.upper() in ("TRACE", "TRACK", "CONNECT"):
+        return Response(status_code=405, content="Method Not Allowed")
     body = await request.body()
     query = request.url.query
     path_with_query = f"/{full_path}" + (f"?{query}" if query else "")

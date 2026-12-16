@@ -19,5 +19,5 @@ set TMP=%~dp0..\storage\tmp
 cd /d "%~dp0.."
 echo DB Target : %OCR_ONPREMISES_DB_URL%
 echo Menjalankan OCR Worker #2 di port 8001...
-.\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8001
+.\.venv\Scripts\uvicorn.exe app.main:app --host 0.0.0.0 --port 8001 --no-server-header
 pause

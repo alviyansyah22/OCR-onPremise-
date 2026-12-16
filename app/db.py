@@ -624,9 +624,10 @@ def check_db_health() -> Tuple[bool, str]:
 def authenticate_user(username: str, password: str) -> Optional[Dict[str, Any]]:
     with get_conn() as conn:
         with conn.cursor() as cur:
+            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE")
             cur.execute(
                 """
-                SELECT id, username, full_name, password_hash, role, permissions, is_active
+                SELECT id, username, full_name, password_hash, role, permissions, is_active, must_change_password
                 FROM users
                 WHERE username = %s
                 """,
@@ -637,8 +638,12 @@ def authenticate_user(username: str, password: str) -> Optional[Dict[str, Any]]:
                 return None
             if not verify_password(password, user["password_hash"]):
                 return None
+            # Auto-flag default admin password if still unchanged
+            is_default_admin = (user["username"] == "admin" and password == ADMIN_PASSWORD and ADMIN_PASSWORD == "Admin@1234")
+            must_chg = bool(user.get("must_change_password")) or is_default_admin
             cur.execute(
-                "UPDATE users SET last_login_at = NOW() WHERE id = %s", (user["id"],)
+                "UPDATE users SET last_login_at = NOW(), must_change_password = %s WHERE id = %s",
+                (must_chg, user["id"]),
             )
         conn.commit()
     return {
@@ -646,8 +651,29 @@ def authenticate_user(username: str, password: str) -> Optional[Dict[str, Any]]:
         "username": user["username"],
         "full_name": user["full_name"],
         "role": user["role"],
+        "must_change_password": must_chg,
         "permissions": resolve_user_permissions(user["role"], user.get("permissions")),
     }
+
+
+def change_user_password(username: str, current_password: str, new_password: str) -> bool:
+    """Verify current password, update to new salted PBKDF2 hash, and clear must_change_password."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, password_hash FROM users WHERE username = %s AND is_active = TRUE",
+                (username,),
+            )
+            user = cur.fetchone()
+            if not user or not verify_password(current_password, user["password_hash"]):
+                return False
+            new_hash = hash_password(new_password)
+            cur.execute(
+                "UPDATE users SET password_hash = %s, must_change_password = FALSE WHERE id = %s",
+                (new_hash, user["id"]),
+            )
+        conn.commit()
+    return True
 
 
 def create_session(
@@ -675,7 +701,11 @@ def get_user_by_token(raw_token: str) -> Optional[Dict[str, Any]]:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT u.id, u.username, u.full_name, u.role, u.permissions, s.expires_at
+                SELECT u.id, u.username, u.full_name, u.role, u.permissions,
+                       COALESCE(u.department, 'ALL') AS department,
+                       COALESCE(u.allowed_doc_types, '[]'::jsonb) AS allowed_doc_types,
+                       COALESCE(u.must_change_password, FALSE) AS must_change_password,
+                       s.expires_at
                 FROM user_sessions s
                 JOIN users u ON u.id = s.user_id
                 WHERE s.token_hash = %s
@@ -916,6 +946,7 @@ def save_ocr_document(
     batch_id: str | None = None,
     verification_status: str = "approved",
     validation_issues: Optional[List[str]] = None,
+    external_ref_id: str = "",
 ) -> str:
     pages = result.get("pages", [])
     combined_text = "\n\n".join(p.get("full_text", "") for p in pages).strip()
@@ -942,9 +973,9 @@ def save_ocr_document(
                     batch_id, filename, file_ext, file_size_bytes, doc_type, engine,
                     total_pages, processed_pages, avg_confidence, elapsed_seconds,
                     full_text, structured_data, raw_result, created_by,
-                    verification_status, validation_issues
+                    verification_status, validation_issues, external_ref_id
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
@@ -964,6 +995,7 @@ def save_ocr_document(
                     created_by,
                     verification_status,
                     Jsonb(validation_issues or []),
+                    str(external_ref_id or "").strip()[:160],
                 ),
             )
             doc_id = str(cur.fetchone()["id"])
@@ -995,38 +1027,38 @@ def save_ocr_document(
 def list_documents(
     q: str = "", doc_type: str = "", limit: int = 50, offset: int = 0
 ) -> Dict[str, Any]:
-    conditions = []
-    params: List[Any] = []
-
-    if q.strip():
-        like_q = f"%{q.strip()}%"
-        conditions.append("(filename ILIKE %s OR full_text ILIKE %s)")
-        params.extend([like_q, like_q])
-    if doc_type.strip() and doc_type.strip().lower() != "all":
-        conditions.append("doc_type = %s")
-        params.append(doc_type.strip().lower())
-
-    where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    q_clean = q.strip()
+    like_q = f"%{q_clean}%" if q_clean else ""
+    dt_clean = doc_type.strip().lower()
+    if dt_clean == "all":
+        dt_clean = ""
 
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                f"SELECT COUNT(*) AS total FROM ocr_documents {where_sql}", params
+                """
+                SELECT COUNT(*) AS total
+                FROM ocr_documents
+                WHERE (%s = '' OR filename ILIKE %s OR full_text ILIKE %s)
+                  AND (%s = '' OR doc_type = %s)
+                """,
+                (q_clean, like_q, like_q, dt_clean, dt_clean),
             )
             total = int(cur.fetchone()["total"])
 
             cur.execute(
-                f"""
+                """
                 SELECT id, batch_id, filename, file_ext, file_size_bytes, doc_type,
                        total_pages, processed_pages, avg_confidence, elapsed_seconds,
                        LEFT(full_text, 220) AS snippet, is_edited, edited_by, edited_at,
                        created_by, created_at
                 FROM ocr_documents
-                {where_sql}
+                WHERE (%s = '' OR filename ILIKE %s OR full_text ILIKE %s)
+                  AND (%s = '' OR doc_type = %s)
                 ORDER BY created_at DESC
                 LIMIT %s OFFSET %s
                 """,
-                [*params, limit, offset],
+                (q_clean, like_q, like_q, dt_clean, dt_clean, limit, offset),
             )
             items = []
             for r in cur.fetchall():
@@ -1284,29 +1316,25 @@ def list_learned_corrections(
 ) -> List[Dict[str, Any]]:
     conds = []
     params: List[Any] = []
-    if status and status != "all":
-        conds.append("status = %s")
-        params.append(status)
-    if doc_type and doc_type != "all":
-        conds.append("(doc_type = %s OR doc_type = 'all')")
-        params.append(doc_type.lower())
-    where_sql = f"WHERE {' AND '.join(conds)}" if conds else ""
+    st_clean = "" if (not status or status == "all") else status.strip()
+    dt_clean = "" if (not doc_type or doc_type == "all") else doc_type.strip().lower()
 
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                f"""
+                """
                 SELECT lc.*, d.filename AS source_filename
                 FROM learned_corrections lc
                 LEFT JOIN ocr_documents d ON d.id = lc.source_document_id
-                {where_sql.replace("status =", "lc.status =").replace("doc_type =", "lc.doc_type =")}
+                WHERE (%s = '' OR lc.status = %s)
+                  AND (%s = '' OR lc.doc_type = %s OR lc.doc_type = 'all')
                 ORDER BY
                     CASE lc.status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
                     lc.hit_count DESC,
                     lc.created_at DESC
                 LIMIT %s
                 """,
-                [*params, limit],
+                (st_clean, st_clean, dt_clean, dt_clean, limit),
             )
             return [_serialize_learning_row(dict(r)) for r in cur.fetchall()]
 
@@ -1424,11 +1452,15 @@ def create_document_template(
 
 
 def list_document_templates(active_only: bool = False) -> List[Dict[str, Any]]:
-    where_sql = "WHERE is_active = TRUE" if active_only else ""
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                f"SELECT * FROM document_templates {where_sql} ORDER BY created_at DESC"
+                """
+                SELECT * FROM document_templates
+                WHERE (%s = FALSE OR is_active = TRUE)
+                ORDER BY created_at DESC
+                """,
+                (bool(active_only),),
             )
             return [_serialize_template_row(dict(r)) for r in cur.fetchall()]
 
@@ -1510,11 +1542,15 @@ def delete_document_template(template_id: str) -> bool:
 
 
 def list_users() -> List[Dict[str, Any]]:
+    _ensure_enterprise_tables()
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, username, full_name, role, permissions, is_active, created_at, last_login_at
+                SELECT id, username, full_name, role, permissions,
+                       COALESCE(department, 'ALL') AS department,
+                       COALESCE(allowed_doc_types, '[]'::jsonb) AS allowed_doc_types,
+                       is_active, created_at, last_login_at
                 FROM users
                 ORDER BY id ASC
                 """
@@ -1523,6 +1559,7 @@ def list_users() -> List[Dict[str, Any]]:
             for r in cur.fetchall():
                 d = dict(r)
                 d["permissions"] = resolve_user_permissions(d["role"], d.get("permissions"))
+                d["allowed_doc_types"] = list(d.get("allowed_doc_types") or [])
                 d["created_at"] = d["created_at"].isoformat() if d["created_at"] else None
                 d["last_login_at"] = d["last_login_at"].isoformat() if d["last_login_at"] else None
                 out.append(d)
@@ -1535,22 +1572,28 @@ def create_user(
     password: str,
     role: str = "operator",
     permissions: Optional[Dict[str, bool]] = None,
+    department: str = "ALL",
+    allowed_doc_types: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
+    _ensure_enterprise_tables()
     clean_role = "admin" if role == "admin" else "operator"
     perms = resolve_user_permissions(clean_role, permissions)
+    clean_dept = str(department or "ALL").strip()[:80] or "ALL"
+    clean_types = [str(t).strip().lower() for t in (allowed_doc_types or []) if str(t).strip()]
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO users (username, full_name, password_hash, role, permissions, is_active)
-                VALUES (%s, %s, %s, %s, %s, TRUE)
-                RETURNING id, username, full_name, role, permissions, is_active, created_at, last_login_at
+                INSERT INTO users (username, full_name, password_hash, role, permissions, department, allowed_doc_types, is_active)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE)
+                RETURNING id, username, full_name, role, permissions, department, allowed_doc_types, is_active, created_at, last_login_at
                 """,
-                (username.strip(), full_name.strip(), hash_password(password), clean_role, Jsonb(perms)),
+                (username.strip(), full_name.strip(), hash_password(password), clean_role, Jsonb(perms), clean_dept, Jsonb(clean_types)),
             )
             d = dict(cur.fetchone())
         conn.commit()
     d["permissions"] = resolve_user_permissions(d["role"], d.get("permissions"))
+    d["allowed_doc_types"] = list(d.get("allowed_doc_types") or [])
     d["created_at"] = d["created_at"].isoformat() if d["created_at"] else None
     d["last_login_at"] = d["last_login_at"].isoformat() if d["last_login_at"] else None
     return d
@@ -1563,7 +1606,10 @@ def update_user_account(
     is_active: Optional[bool] = None,
     new_password: Optional[str] = None,
     permissions: Optional[Dict[str, bool]] = None,
+    department: Optional[str] = None,
+    allowed_doc_types: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
+    _ensure_enterprise_tables()
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT * FROM users WHERE id = %s", (user_id,))
@@ -1583,18 +1629,26 @@ def update_user_account(
                 if permissions is None
                 else resolve_user_permissions(n_role, permissions)
             )
+            n_dept = existing.get("department", "ALL") if department is None else (str(department or "ALL").strip()[:80] or "ALL")
+            n_types = (
+                list(existing.get("allowed_doc_types") or [])
+                if allowed_doc_types is None
+                else [str(t).strip().lower() for t in allowed_doc_types if str(t).strip()]
+            )
             cur.execute(
                 """
                 UPDATE users
-                SET full_name = %s, role = %s, is_active = %s, password_hash = %s, permissions = %s
+                SET full_name = %s, role = %s, is_active = %s, password_hash = %s,
+                    permissions = %s, department = %s, allowed_doc_types = %s
                 WHERE id = %s
-                RETURNING id, username, full_name, role, permissions, is_active, created_at, last_login_at
+                RETURNING id, username, full_name, role, permissions, department, allowed_doc_types, is_active, created_at, last_login_at
                 """,
-                (n_full, n_role, n_active, n_hash, Jsonb(n_perms), user_id),
+                (n_full, n_role, n_active, n_hash, Jsonb(n_perms), n_dept, Jsonb(n_types), user_id),
             )
             d = dict(cur.fetchone())
         conn.commit()
     d["permissions"] = resolve_user_permissions(d["role"], d.get("permissions"))
+    d["allowed_doc_types"] = list(d.get("allowed_doc_types") or [])
     d["created_at"] = d["created_at"].isoformat() if d["created_at"] else None
     d["last_login_at"] = d["last_login_at"].isoformat() if d["last_login_at"] else None
     return d
@@ -2113,11 +2167,15 @@ def _serialize_class_row(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def list_document_classes(active_only: bool = False) -> List[Dict[str, Any]]:
-    where_sql = "WHERE is_active = TRUE" if active_only else ""
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                f"SELECT * FROM document_classes {where_sql} ORDER BY is_system DESC, id ASC"
+                """
+                SELECT * FROM document_classes
+                WHERE (%s = FALSE OR is_active = TRUE)
+                ORDER BY is_system DESC, id ASC
+                """,
+                (bool(active_only),),
             )
             return [_serialize_class_row(dict(r)) for r in cur.fetchall()]
 
@@ -2202,21 +2260,20 @@ def delete_document_class(class_id: int) -> bool:
 
 
 def list_verification_queue(status: str = "needs_review", limit: int = 80) -> List[Dict[str, Any]]:
-    where_sql = "" if status == "all" else "WHERE verification_status = %s"
-    params = [] if status == "all" else [status]
+    st_clean = "" if (not status or status == "all") else status.strip()
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                f"""
+                """
                 SELECT id, filename, file_size_bytes, doc_type, avg_confidence,
                        verification_status, validation_issues, is_edited,
                        created_by, created_at, verified_by, verified_at
                 FROM ocr_documents
-                {where_sql}
+                WHERE (%s = '' OR verification_status = %s)
                 ORDER BY created_at DESC
                 LIMIT %s
                 """,
-                [*params, limit],
+                (st_clean, st_clean, limit),
             )
             out = []
             for r in cur.fetchall():
@@ -2314,10 +2371,12 @@ def _serialize_webhook(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def list_webhooks(active_only: bool = False) -> List[Dict[str, Any]]:
-    where_sql = "WHERE is_active = TRUE" if active_only else ""
     with get_conn() as conn:
         with conn.cursor() as cur:
-            cur.execute(f"SELECT * FROM webhooks {where_sql} ORDER BY id DESC")
+            cur.execute(
+                "SELECT * FROM webhooks WHERE (%s = FALSE OR is_active = TRUE) ORDER BY id DESC",
+                (bool(active_only),),
+            )
             return [_serialize_webhook(dict(r)) for r in cur.fetchall()]
 
 
@@ -2592,6 +2651,9 @@ def _ensure_workflows_table_and_seed() -> None:
             )
             cur.execute("ALTER TABLE document_workflows ADD COLUMN IF NOT EXISTS export_fields JSONB NOT NULL DEFAULT '[]'::jsonb")
             cur.execute("ALTER TABLE document_workflows ADD COLUMN IF NOT EXISTS export_filename_pattern VARCHAR(160) DEFAULT ''")
+            cur.execute("ALTER TABLE document_workflows ADD COLUMN IF NOT EXISTS export_destinations JSONB NOT NULL DEFAULT '[]'::jsonb")
+            cur.execute("ALTER TABLE ocr_documents ADD COLUMN IF NOT EXISTS workflow_state JSONB NOT NULL DEFAULT '{}'::jsonb")
+            cur.execute("ALTER TABLE ocr_documents ADD COLUMN IF NOT EXISTS external_ref_id VARCHAR(160) DEFAULT ''")
             cur.execute("SELECT COUNT(*) AS cnt FROM document_workflows")
             if int(cur.fetchone()["cnt"] or 0) == 0:
                 for wf in DEFAULT_WORKFLOWS_SEED:
@@ -2624,11 +2686,15 @@ def _ensure_workflows_table_and_seed() -> None:
 
 def list_workflows(active_only: bool = False) -> List[Dict[str, Any]]:
     _ensure_workflows_table_and_seed()
-    where_sql = "WHERE is_active = TRUE" if active_only else ""
     with get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                f"SELECT * FROM document_workflows {where_sql} ORDER BY priority DESC, id ASC"
+                """
+                SELECT * FROM document_workflows
+                WHERE (%s = FALSE OR is_active = TRUE)
+                ORDER BY priority DESC, id ASC
+                """,
+                (bool(active_only),),
             )
             return [_serialize_workflow_row(r) for r in cur.fetchall()]
 
@@ -2658,6 +2724,81 @@ def save_workflow(payload: Dict[str, Any], actor: str = "admin", wf_id: Optional
     exp_fmts = [str(x).strip().lower() for x in (payload.get("auto_export_formats") or ["txt", "json", "xlsx", "pdf", "csv"]) if str(x).strip()]
     exp_fields = [str(x).strip().lower() for x in (payload.get("export_fields") or []) if str(x).strip()]
     exp_pattern = str(payload.get("export_filename_pattern") or "").strip()[:160]
+    raw_dests = payload.get("export_destinations") or []
+    clean_dests: List[Dict[str, Any]] = []
+    for d in raw_dests:
+        if not isinstance(d, dict):
+            continue
+        dtype = str(d.get("type") or "").strip().lower()
+        if dtype not in ("sql", "folder", "webhook"):
+            continue
+        raw_map = d.get("column_mapping") or []
+        clean_map: List[Dict[str, str]] = []
+        if isinstance(raw_map, list):
+            for m in raw_map:
+                if not isinstance(m, dict):
+                    continue
+                sf = str(m.get("source_field") or "").strip()
+                tc = str(m.get("target_column") or "").strip()
+                if not sf and not tc:
+                    continue
+                tr = str(m.get("transform") or "text").strip().lower()
+                if tr not in ("text", "number", "integer", "date", "boolean", "json"):
+                    tr = "text"
+                clean_map.append(
+                    {
+                        "source_field": sf,
+                        "target_column": tc,
+                        "transform": tr,
+                        "default_value": str(m.get("default_value") or ""),
+                    }
+                )
+        wm = str(d.get("write_mode") or "upsert").strip().lower()
+        if wm not in ("insert", "upsert"):
+            wm = "upsert"
+        clean_dests.append(
+            {
+                "type": dtype,
+                "name": str(d.get("name") or dtype.upper()).strip()[:100],
+                "enabled": bool(d.get("enabled", True)),
+                "mask_pii": bool(d.get("mask_pii", False)),
+                "db_type": str(d.get("db_type") or "postgresql").strip().lower(),
+                "dsn": str(d.get("dsn") or "").strip(),
+                "schema_name": str(d.get("schema_name") or "public").strip() or "public",
+                "table_name": str(d.get("table_name") or "ocr_exported_documents").strip(),
+                "write_mode": wm,
+                "conflict_column": str(d.get("conflict_column") or "").strip(),
+                "auto_create_table": bool(d.get("auto_create_table", True)),
+                "column_mapping": clean_map,
+                "folder_path": str(d.get("folder_path") or "").strip(),
+                "format": str(d.get("format") or "json").strip().lower(),
+                "formats": [
+                    str(f).strip().lower()
+                    for f in (d.get("formats") or [d.get("format") or "json"])
+                    if str(f).strip().lower() in ("json", "xlsx", "csv", "txt", "pdf")
+                ] or ["json"],
+                "subfolder_pattern": str(d.get("subfolder_pattern") or "").strip()[:120],
+                "conflict_policy": str(d.get("conflict_policy") or "overwrite").strip().lower()
+                if str(d.get("conflict_policy") or "overwrite").strip().lower() in ("overwrite", "timestamp", "skip")
+                else "overwrite",
+                "filename_pattern": str(d.get("filename_pattern") or "").strip()[:160],
+                "url": str(d.get("url") or "").strip(),
+                "method": str(d.get("method") or "POST").strip().upper()
+                if str(d.get("method") or "POST").strip().upper() in ("POST", "PUT", "PATCH")
+                else "POST",
+                "timeout_seconds": max(3, min(120, int(d.get("timeout_seconds") or 15))),
+                "retry_count": max(0, min(3, int(d.get("retry_count") or 0))),
+                "auth_type": str(d.get("auth_type") or "api_key").strip().lower()
+                if str(d.get("auth_type") or "api_key").strip().lower() in ("none", "api_key", "bearer", "basic")
+                else "api_key",
+                "auth_header_name": str(d.get("auth_header_name") or "").strip(),
+                "auth_header_value": str(d.get("auth_header_value") or "").strip(),
+                "auth_username": str(d.get("auth_username") or "").strip(),
+                "auth_password": str(d.get("auth_password") or ""),
+                "custom_headers_json": str(d.get("custom_headers_json") or "").strip(),
+                "payload_template": str(d.get("payload_template") or "").strip(),
+            }
+        )
     steps = payload.get("steps") or []
     clean_steps = []
     for idx, st in enumerate(steps, start=1):
@@ -2665,17 +2806,23 @@ def save_workflow(payload: Dict[str, Any], actor: str = "admin", wf_id: Optional
             continue
         lbl = str(st.get("label") or f"Tahap {idx}").strip()
         stype = str(st.get("type") or "validate").strip().lower()
-        if stype not in ("ocr", "validate", "approval", "export", "custom"):
+        if stype not in ("ocr", "validate", "verify", "review", "approval", "revise", "export", "archive", "custom"):
             stype = "custom"
         role = str(st.get("role") or "operator").strip().lower()
         if role not in ("operator", "admin"):
             role = "operator"
+        rej_act = str(st.get("reject_action") or "reject_final").strip().lower()
+        if rej_act not in ("reject_final", "return_previous", "return_start"):
+            rej_act = "reject_final"
         clean_steps.append(
             {
                 "key": str(st.get("key") or f"step_{idx}").strip(),
                 "label": lbl,
                 "type": stype,
                 "role": role,
+                "assignee": str(st.get("assignee") or "").strip()[:80],
+                "allow_reject": bool(st.get("allow_reject", stype in ("verify", "review", "approval", "validate", "revise", "custom"))),
+                "reject_action": rej_act,
                 "required": bool(st.get("required", True)),
             }
         )
@@ -2692,7 +2839,7 @@ def save_workflow(payload: Dict[str, Any], actor: str = "admin", wf_id: Optional
                         is_active = %s, require_validation_pass = %s, require_admin_approval = %s,
                         auto_approve_threshold = %s, lock_export_until_done = %s,
                         auto_export_formats = %s, export_fields = %s, export_filename_pattern = %s,
-                        steps = %s, updated_at = NOW()
+                        export_destinations = %s, steps = %s, updated_at = NOW()
                     WHERE id = %s
                     RETURNING *
                     """,
@@ -2700,7 +2847,7 @@ def save_workflow(payload: Dict[str, Any], actor: str = "admin", wf_id: Optional
                         name, description, Jsonb(doc_types), priority, is_active,
                         req_val, req_admin, auto_th, lock_exp,
                         Jsonb(exp_fmts), Jsonb(exp_fields), exp_pattern,
-                        Jsonb(clean_steps), wf_id,
+                        Jsonb(clean_dests), Jsonb(clean_steps), wf_id,
                     ),
                 )
             else:
@@ -2710,16 +2857,17 @@ def save_workflow(payload: Dict[str, Any], actor: str = "admin", wf_id: Optional
                         name, description, doc_types, priority, is_active,
                         require_validation_pass, require_admin_approval,
                         auto_approve_threshold, lock_export_until_done,
-                        auto_export_formats, export_fields, export_filename_pattern, steps, created_by
+                        auto_export_formats, export_fields, export_filename_pattern,
+                        export_destinations, steps, created_by
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     RETURNING *
                     """,
                     (
                         name, description, Jsonb(doc_types), priority, is_active,
                         req_val, req_admin, auto_th, lock_exp,
                         Jsonb(exp_fmts), Jsonb(exp_fields), exp_pattern,
-                        Jsonb(clean_steps), actor,
+                        Jsonb(clean_dests), Jsonb(clean_steps), actor,
                     ),
                 )
             row = cur.fetchone()
@@ -2737,6 +2885,45 @@ def delete_workflow(wf_id: int) -> bool:
     return deleted
 
 
+def update_document_workflow_state(
+    doc_id: str,
+    workflow_state: Dict[str, Any],
+    verification_status: Optional[str] = None,
+    verified_by: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Persist dynamic multi-verificator workflow_state (and optional verification_status) on ocr_documents."""
+    _ensure_workflows_table_and_seed()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            if verification_status:
+                cur.execute(
+                    """
+                    UPDATE ocr_documents
+                    SET workflow_state = %s,
+                        verification_status = %s,
+                        verified_by = COALESCE(%s, verified_by),
+                        verified_at = NOW(),
+                        updated_at = NOW()
+                    WHERE id = %s
+                    RETURNING id
+                    """,
+                    (Jsonb(workflow_state), verification_status, verified_by, doc_id),
+                )
+            else:
+                cur.execute(
+                    """
+                    UPDATE ocr_documents
+                    SET workflow_state = %s, updated_at = NOW()
+                    WHERE id = %s
+                    RETURNING id
+                    """,
+                    (Jsonb(workflow_state), doc_id),
+                )
+            row = cur.fetchone()
+        conn.commit()
+    return get_document(doc_id) if row else None
+
+
 def resolve_workflow_for_doc_type(doc_type: str) -> Dict[str, Any]:
     """Find the highest-priority active workflow matching doc_type (exact match beats wildcard '*')."""
     dt = (doc_type or "general").strip().lower()
@@ -2748,3 +2935,343 @@ def resolve_workflow_for_doc_type(doc_type: str) -> Dict[str, Any]:
     if wildcards:
         return wildcards[0]
     return DEFAULT_WORKFLOWS_SEED[-1]
+
+
+# ---------------------------------------------------------------------------
+# Enterprise Tables: Export Delivery Queue (DLQ), Async OCR Jobs, Departments
+# ---------------------------------------------------------------------------
+
+_ENTERPRISE_TABLES_READY = False
+
+
+def _ensure_enterprise_tables() -> None:
+    global _ENTERPRISE_TABLES_READY
+    if _ENTERPRISE_TABLES_READY:
+        return
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS department VARCHAR(80) DEFAULT 'ALL'")
+            cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS allowed_doc_types JSONB NOT NULL DEFAULT '[]'::jsonb")
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS export_delivery_logs (
+                    id SERIAL PRIMARY KEY,
+                    document_id UUID,
+                    external_ref_id VARCHAR(160) DEFAULT '',
+                    workflow_id INTEGER,
+                    workflow_name VARCHAR(160) DEFAULT '',
+                    destination_name VARCHAR(160) NOT NULL,
+                    destination_type VARCHAR(30) NOT NULL,
+                    destination_config JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    status VARCHAR(24) NOT NULL DEFAULT 'failed',
+                    attempts INTEGER NOT NULL DEFAULT 1,
+                    max_attempts INTEGER NOT NULL DEFAULT 3,
+                    detail TEXT DEFAULT '',
+                    actor VARCHAR(80) DEFAULT 'system',
+                    last_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS async_ocr_jobs (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    status VARCHAR(24) NOT NULL DEFAULT 'queued',
+                    filename VARCHAR(260) NOT NULL,
+                    doc_type VARCHAR(80) DEFAULT 'auto',
+                    engine VARCHAR(40) DEFAULT 'paddleocr',
+                    external_ref_id VARCHAR(160) DEFAULT '',
+                    callback_url TEXT DEFAULT '',
+                    document_id UUID,
+                    error_message TEXT DEFAULT '',
+                    result_summary JSONB NOT NULL DEFAULT '{}'::jsonb,
+                    created_by VARCHAR(80) DEFAULT 'api',
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    completed_at TIMESTAMPTZ
+                )
+                """
+            )
+        conn.commit()
+    _ENTERPRISE_TABLES_READY = True
+
+
+def get_or_create_ldap_user(username: str, role: str = "operator", department: str = "Umum") -> Dict[str, Any]:
+    _ensure_enterprise_tables()
+    clean_u = username.strip()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, username, full_name, role, permissions,
+                       COALESCE(department, 'ALL') AS department,
+                       COALESCE(allowed_doc_types, '[]'::jsonb) AS allowed_doc_types,
+                       is_active
+                FROM users WHERE username = %s
+                """,
+                (clean_u,),
+            )
+            row = cur.fetchone()
+            if row:
+                cur.execute("UPDATE users SET last_login_at = NOW() WHERE id = %s", (row["id"],))
+                conn.commit()
+                d = dict(row)
+                d["permissions"] = resolve_user_permissions(d["role"], d.get("permissions"))
+                d["allowed_doc_types"] = list(d.get("allowed_doc_types") or [])
+                return d
+    return create_user(
+        username=clean_u,
+        full_name=f"{clean_u} (LDAP)",
+        password=secrets.token_urlsafe(24),
+        role=role,
+        department=department,
+    )
+
+
+def create_export_delivery_log(
+    document_id: Optional[str],
+    external_ref_id: str,
+    workflow_id: Optional[int],
+    workflow_name: str,
+    destination_name: str,
+    destination_type: str,
+    destination_config: Dict[str, Any],
+    ok: bool,
+    detail: str,
+    actor: str = "system",
+    max_attempts: int = 3,
+) -> int:
+    _ensure_enterprise_tables()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO export_delivery_logs (
+                    document_id, external_ref_id, workflow_id, workflow_name,
+                    destination_name, destination_type, destination_config,
+                    status, attempts, max_attempts, detail, actor
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 1, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    document_id or None,
+                    str(external_ref_id or "")[:160],
+                    workflow_id,
+                    str(workflow_name or "")[:160],
+                    str(destination_name or "")[:160],
+                    str(destination_type or "")[:30],
+                    Jsonb(destination_config or {}),
+                    "success" if ok else "failed",
+                    max(1, int(max_attempts or 3)),
+                    str(detail or "")[:1000],
+                    str(actor or "system")[:80],
+                ),
+            )
+            lid = int(cur.fetchone()["id"])
+        conn.commit()
+    return lid
+
+
+def update_export_delivery_log(log_id: int, ok: bool, detail: str, actor: str = "system") -> Optional[Dict[str, Any]]:
+    _ensure_enterprise_tables()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE export_delivery_logs
+                SET status = %s,
+                    attempts = attempts + 1,
+                    detail = %s,
+                    actor = %s,
+                    last_attempt_at = NOW()
+                WHERE id = %s
+                RETURNING *
+                """,
+                ("success" if ok else "failed", str(detail or "")[:1000], str(actor or "system")[:80], log_id),
+            )
+            row = cur.fetchone()
+        conn.commit()
+    if not row:
+        return None
+    d = dict(row)
+    d["document_id"] = str(d["document_id"]) if d.get("document_id") else None
+    d["created_at"] = d["created_at"].isoformat() if d.get("created_at") else None
+    d["last_attempt_at"] = d["last_attempt_at"].isoformat() if d.get("last_attempt_at") else None
+    return d
+
+
+def get_export_delivery_log(log_id: int) -> Optional[Dict[str, Any]]:
+    _ensure_enterprise_tables()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM export_delivery_logs WHERE id = %s", (log_id,))
+            row = cur.fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    d["document_id"] = str(d["document_id"]) if d.get("document_id") else None
+    d["created_at"] = d["created_at"].isoformat() if d.get("created_at") else None
+    d["last_attempt_at"] = d["last_attempt_at"].isoformat() if d.get("last_attempt_at") else None
+    return d
+
+
+def list_export_delivery_logs(status: str = "", limit: int = 100) -> Dict[str, Any]:
+    _ensure_enterprise_tables()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    COUNT(*) AS total,
+                    COUNT(*) FILTER (WHERE status = 'success') AS success_cnt,
+                    COUNT(*) FILTER (WHERE status = 'failed') AS failed_cnt,
+                    COUNT(*) FILTER (WHERE status = 'failed' AND attempts < max_attempts) AS retryable_cnt
+                FROM export_delivery_logs
+                """
+            )
+            stats = dict(cur.fetchone() or {})
+            if status in ("success", "failed"):
+                cur.execute(
+                    """
+                    SELECT * FROM export_delivery_logs
+                    WHERE status = %s
+                    ORDER BY id DESC LIMIT %s
+                    """,
+                    (status, min(500, max(1, limit))),
+                )
+            else:
+                cur.execute(
+                    "SELECT * FROM export_delivery_logs ORDER BY id DESC LIMIT %s",
+                    (min(500, max(1, limit)),),
+                )
+            items = []
+            for r in cur.fetchall():
+                d = dict(r)
+                d["document_id"] = str(d["document_id"]) if d.get("document_id") else None
+                d["created_at"] = d["created_at"].isoformat() if d.get("created_at") else None
+                d["last_attempt_at"] = d["last_attempt_at"].isoformat() if d.get("last_attempt_at") else None
+                # Mask sensitive credentials in UI list
+                cfg = dict(d.get("destination_config") or {})
+                for sk in ("auth_header_value", "auth_password"):
+                    if cfg.get(sk):
+                        cfg[sk] = "***"
+                d["destination_config"] = cfg
+                items.append(d)
+    return {"items": items, "stats": stats}
+
+
+def list_retryable_delivery_logs(limit: int = 20) -> List[Dict[str, Any]]:
+    _ensure_enterprise_tables()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT * FROM export_delivery_logs
+                WHERE status = 'failed' AND attempts < max_attempts
+                ORDER BY id ASC LIMIT %s
+                """,
+                (limit,),
+            )
+            out = []
+            for r in cur.fetchall():
+                d = dict(r)
+                d["document_id"] = str(d["document_id"]) if d.get("document_id") else None
+                out.append(d)
+            return out
+
+
+def create_async_ocr_job(
+    filename: str,
+    doc_type: str = "auto",
+    engine: str = "paddleocr",
+    external_ref_id: str = "",
+    callback_url: str = "",
+    created_by: str = "api",
+) -> str:
+    _ensure_enterprise_tables()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO async_ocr_jobs (filename, doc_type, engine, external_ref_id, callback_url, created_by)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                RETURNING id
+                """,
+                (
+                    str(filename or "document")[:260],
+                    str(doc_type or "auto")[:80],
+                    str(engine or "paddleocr")[:40],
+                    str(external_ref_id or "")[:160],
+                    str(callback_url or "")[:500],
+                    str(created_by or "api")[:80],
+                ),
+            )
+            jid = str(cur.fetchone()["id"])
+        conn.commit()
+    return jid
+
+
+def update_async_ocr_job(
+    job_id: str,
+    status: str,
+    document_id: Optional[str] = None,
+    error_message: str = "",
+    result_summary: Optional[Dict[str, Any]] = None,
+) -> None:
+    _ensure_enterprise_tables()
+    done = status in ("completed", "failed")
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE async_ocr_jobs
+                SET status = %s,
+                    document_id = COALESCE(%s, document_id),
+                    error_message = %s,
+                    result_summary = COALESCE(%s, result_summary),
+                    completed_at = CASE WHEN %s THEN NOW() ELSE completed_at END
+                WHERE id = %s
+                """,
+                (
+                    status,
+                    document_id,
+                    str(error_message or "")[:1000],
+                    Jsonb(result_summary) if result_summary is not None else None,
+                    done,
+                    job_id,
+                ),
+            )
+        conn.commit()
+
+
+def get_async_ocr_job(job_id: str) -> Optional[Dict[str, Any]]:
+    _ensure_enterprise_tables()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM async_ocr_jobs WHERE id = %s", (job_id,))
+            row = cur.fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    d["id"] = str(d["id"])
+    d["document_id"] = str(d["document_id"]) if d.get("document_id") else None
+    d["created_at"] = d["created_at"].isoformat() if d.get("created_at") else None
+    d["completed_at"] = d["completed_at"].isoformat() if d.get("completed_at") else None
+    return d
+
+
+def list_async_ocr_jobs(limit: int = 50) -> List[Dict[str, Any]]:
+    _ensure_enterprise_tables()
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM async_ocr_jobs ORDER BY created_at DESC LIMIT %s", (min(200, max(1, limit)),))
+            out = []
+            for r in cur.fetchall():
+                d = dict(r)
+                d["id"] = str(d["id"])
+                d["document_id"] = str(d["document_id"]) if d.get("document_id") else None
+                d["created_at"] = d["created_at"].isoformat() if d.get("created_at") else None
+                d["completed_at"] = d["completed_at"].isoformat() if d.get("completed_at") else None
+                out.append(d)
+            return out

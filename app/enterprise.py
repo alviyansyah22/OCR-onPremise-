@@ -502,6 +502,13 @@ def evaluate_workflow_validation(
 
 
 def _send_webhook_request(wh: Dict[str, Any], event_name: str, payload: Dict[str, Any]) -> Tuple[Optional[int], str]:
+    from app.security import validate_webhook_url
+
+    try:
+        validate_webhook_url(str(wh.get("target_url") or ""))
+    except ValueError as exc:
+        record_webhook_delivery(wh["id"], 0, str(exc)[:300])
+        return None, str(exc)
     headers = {
         "Content-Type": "application/json",
         "X-OCR-Event": event_name,
