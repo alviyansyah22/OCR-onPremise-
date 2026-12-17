@@ -23,10 +23,11 @@ from app.db import get_document_class_by_code, get_system_settings, list_documen
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 ALLOWED_GEMINI_MODELS = (
     "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
     "gemini-3.5-flash",
     "gemini-3.5-pro",
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
+    "gemini-flash-lite-latest",
+    "gemini-flash-latest",
 )
 
 
@@ -94,7 +95,7 @@ def _encode_image_for_gemini(image_bgr: np.ndarray, max_side: int = 2048) -> str
     if max(h, w) > max_side:
         scale = max_side / float(max(h, w))
         img = cv2.resize(image_bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
-    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 96])
     if not ok:
         raise ValueError("Gagal mengonversi gambar untuk Gemini Vision.")
     return base64.b64encode(buf.tobytes()).decode("ascii")
@@ -155,17 +156,20 @@ def run_gemini_page_ocr(
 
     prompt = (
         "Anda adalah mesin OCR & ekstraksi metadata dokumen enterprise Indonesia & Inggris berakurasi sangat tinggi. "
-        "Baca SELURUH teks pada gambar dokumen ini secara presisi (termasuk tulisan tangan, angka, tabel, dan stempel). "
+        "Baca SELURUH teks pada gambar dokumen ini secara presisi (termasuk tulisan tangan, angka, tabel, stempel, dan karakter tunggal kecil seperti Gol. Darah KTP: bedakan secara visual antara A, B, AB, O, atau '-' — jangan menebak '-' jika tercetak huruf O/A/B/AB). "
         f"Jenis dokumen yang diminta: {dt}.{schema_hint}\n"
         "Jika dokumen memiliki tabel daftar barang/jasa (Invoice/PO/Kwitansi), ekstrak juga barisnya ke 'items' "
         "(array objek {description, qty, unit_price, total}).\n"
-        "Untuk setiap baris di 'lines', sertakan juga koordinat 'box_2d': [ymin, xmin, ymax, xmax] dalam skala 0 sampai 1000 "
-        "sesuai posisi teks asli di gambar.\n"
+        "Untuk setiap baris teks yang terlihat di gambar (WAJIB sertakan SEMUA baris termasuk alamat vendor, alamat buyer, nama perusahaan, nomor, tanggal, dan subtotal), "
+        "tulis ke 'lines' lengkap dengan koordinat 'box_2d': [ymin, xmin, ymax, xmax] skala 0 sampai 1000.\n"
+        "Selain itu, untuk SETIAP field yang terisi di 'fields', WAJIB sertakan koordinat kotaknya di 'field_boxes' "
+        "dengan format { \"nama_field\": [ymin, xmin, ymax, xmax] } skala 0 sampai 1000.\n"
         "Kembalikan HANYA JSON valid tanpa penjelasan tambahan dengan format persis:\n"
         '{\n'
         '  "detected_doc_type": "kode_class_lowercase",\n'
         '  "full_text": "seluruh teks dokumen baris per baris sesuai urutan baca",\n'
         '  "fields": { "nama_field_snake_case": "nilai" },\n'
+        '  "field_boxes": { "nama_field_snake_case": [100, 50, 130, 400] },\n'
         '  "items": [],\n'
         '  "lines": [ { "text": "baris teks", "confidence": 0.98, "box_2d": [100, 50, 130, 400] } ]\n'
         '}'
@@ -182,20 +186,29 @@ def run_gemini_page_ocr(
         ],
         "generationConfig": {
             "temperature": 0.0,
+            "topK": 1,
+            "topP": 0.1,
+            "seed": 42,
             "responseMimeType": "application/json",
         },
     }
 
-    # Try primary model with retry on transient 503/429, then fallback Gemini model, then local PaddleOCR fallback
+    # Try primary model with retry on transient 503/429, then cascade through active fallback Gemini models
     fallback_models = [model]
-    for alt in ("gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"):
+    for alt in (
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-flash-lite-latest",
+        "gemini-3.5-flash",
+        "gemini-flash-latest",
+    ):
         if alt not in fallback_models:
             fallback_models.append(alt)
 
     resp = None
     used_model = model
     last_err = ""
-    for m_idx, cand_model in enumerate(fallback_models[:2]):
+    for m_idx, cand_model in enumerate(fallback_models):
         url = f"{GEMINI_API_BASE}/{cand_model}:generateContent"
         attempts = 2 if m_idx == 0 else 1
         for attempt in range(attempts):
@@ -214,6 +227,8 @@ def run_gemini_page_ocr(
                         time.sleep(1.5 * (attempt + 1))
                         continue
                     break  # move to next fallback model
+                if r.status_code == 404:
+                    break  # model deprecated/unavailable on this key; try next fallback model
                 raise ValueError(f"Gemini API error (HTTP {r.status_code}): {last_err}")
             except requests.RequestException as exc:
                 last_err = str(exc)
@@ -301,6 +316,105 @@ def run_gemini_page_ocr(
     avg_conf = round(sum(confs) / len(confs), 4) if confs else 0.96
     raw_fields = parsed.get("fields") if isinstance(parsed.get("fields"), dict) else {}
     clean_fields = {str(k).strip().lower(): str(v).strip() for k, v in raw_fields.items() if str(k).strip() and v is not None}
+
+    # Ensure every extracted field with a native Gemini field_boxes coordinate is available for Highlight-Sync
+    raw_fboxes = parsed.get("field_boxes") if isinstance(parsed.get("field_boxes"), dict) else {}
+    grounded_fks: set[str] = set()
+    for fk_raw, fbox in raw_fboxes.items():
+        fk = str(fk_raw or "").strip().lower()
+        fv = clean_fields.get(fk, "")
+        if not fk or not fv or not isinstance(fbox, list) or len(fbox) != 4:
+            continue
+        try:
+            ymin, xmin, ymax, xmax = [float(v) for v in fbox]
+            # Support both 0..1000 and 0..1 normalized coordinates
+            scale_div = 1.0 if max(ymin, xmin, ymax, xmax) <= 1.0 else 1000.0
+            if 0 <= ymin < ymax <= scale_div and 0 <= xmin < xmax <= scale_div:
+                x1 = round((xmin / scale_div) * w, 1)
+                y1 = round((ymin / scale_div) * h, 1)
+                x2 = round((xmax / scale_div) * w, 1)
+                y2 = round((ymax / scale_div) * h, 1)
+                blocks.append(
+                    {
+                        "text": fv,
+                        "field_key": fk,
+                        "confidence": 0.96,
+                        "box": [[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
+                        "hide_box": True,
+                        "has_real_box": True,
+                    }
+                )
+                grounded_fks.add(fk)
+        except (TypeError, ValueError):
+            continue
+
+    # Coordinate-Only Visual Grounding: if Gemini omitted real box_2d / field_boxes for any fields
+    # (common on flash-lite models), locate exact pixel boxes locally ONLY for Highlight-Sync
+    # without altering a single character of Gemini's extracted text or structured fields.
+    missing_fks = [fk for fk, fv in clean_fields.items() if fv and fk not in grounded_fks]
+    real_line_count = sum(1 for b in blocks if b.get("has_real_box"))
+    if missing_fks or real_line_count == 0:
+        try:
+            from app.ocr_engine import get_paddle_ocr
+
+            det_res, _ = get_paddle_ocr()(image_bgr)
+            det_items: List[Tuple[str, set[str], List[List[float]]]] = []
+            for item in (det_res or []):
+                if not item or len(item) < 2:
+                    continue
+                poly = [[round(float(p[0]), 1), round(float(p[1]), 1)] for p in item[0]]
+                dtxt = str(item[1] or "").strip()
+                dnorm = re.sub(r"[^a-z0-9]", "", dtxt.lower())
+                dtoks = {t for t in re.split(r"[^a-z0-9]+", dtxt.lower()) if len(t) >= 3}
+                if dnorm and len(poly) >= 4:
+                    det_items.append((dnorm, dtoks, poly))
+
+            def _find_exact_polys(val_str: str) -> List[List[List[float]]]:
+                vnorm = re.sub(r"[^a-z0-9]", "", str(val_str or "").lower())
+                if len(vnorm) < 2:
+                    return []
+                # 1. Direct normalized containment (exact single-line match)
+                direct = [poly for dnorm, _, poly in det_items if dnorm == vnorm or (len(vnorm) >= 4 and vnorm in dnorm)]
+                if direct:
+                    return direct[:2]
+                # 2. Multi-token / multi-line overlap (e.g., full street address)
+                vtoks = [t for t in re.split(r"[^a-z0-9]+", str(val_str or "").lower()) if len(t) >= 3]
+                if not vtoks:
+                    return []
+                scored: List[Tuple[int, List[List[float]]]] = []
+                for dnorm, dtoks, poly in det_items:
+                    hits = sum(1 for t in vtoks if t in dtoks or t in dnorm)
+                    if hits >= min(2, len(vtoks)):
+                        scored.append((hits, poly))
+                scored.sort(key=lambda x: x[0], reverse=True)
+                return [p for _, p in scored[:3]]
+
+            if det_items:
+                # Attach exact pixel boxes for every missing extracted field
+                for fk in missing_fks:
+                    fv = clean_fields.get(fk, "")
+                    polys = _find_exact_polys(fv)
+                    for poly in polys:
+                        blocks.append(
+                            {
+                                "text": fv,
+                                "field_key": fk,
+                                "confidence": 0.96,
+                                "box": poly,
+                                "hide_box": True,
+                                "has_real_box": True,
+                            }
+                        )
+                # Also ground any line blocks that had synthetic fake boxes
+                for b in blocks:
+                    if not b.get("has_real_box"):
+                        polys = _find_exact_polys(b.get("text", ""))
+                        if polys:
+                            b["box"] = polys[0]
+                            b["has_real_box"] = True
+        except Exception:
+            pass
+
     det_type = str(parsed.get("detected_doc_type") or "").strip().lower()
     raw_items = parsed.get("items") if isinstance(parsed.get("items"), list) else []
 

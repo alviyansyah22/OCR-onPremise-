@@ -518,13 +518,14 @@ async def proxy_all(full_path: str, request: Request) -> Response:
             break
         tried_urls.add(worker.url)
 
-        # Record job_id affinity when starting /api/ocr
-        if full_path == "api/ocr" and request.method == "POST":
+        # Record job_id affinity when starting /api/ocr or /api/ocr/batch
+        if full_path in ("api/ocr", "api/ocr/batch") and request.method == "POST":
             jid = request.query_params.get("job_id") or _extract_job_id_from_body(body)
             if jid:
                 STATE.bind_job(jid, worker.name)
 
         target_url = f"{worker.url}{path_with_query}"
+        read_timeout = max(1800, STATE.request_timeout) if full_path.startswith("api/ocr/batch") else STATE.request_timeout
         t0 = time.perf_counter()
         with STATE.lock:
             worker.active_requests += 1
@@ -537,7 +538,7 @@ async def proxy_all(full_path: str, request: Request) -> Response:
                 url=target_url,
                 headers=fwd_headers,
                 data=body if body else None,
-                timeout=STATE.request_timeout,
+                timeout=(10, read_timeout),
                 allow_redirects=False,
             )
             elapsed_ms = (time.perf_counter() - t0) * 1000.0
@@ -555,6 +556,14 @@ async def proxy_all(full_path: str, request: Request) -> Response:
                 status_code=upstream.status_code,
                 headers=resp_headers,
                 media_type=upstream.headers.get("content-type"),
+            )
+        except requests.exceptions.ReadTimeout as exc:
+            with STATE.lock:
+                worker.active_requests = max(0, worker.active_requests - 1)
+                worker.error_count += 1
+            raise HTTPException(
+                status_code=504,
+                detail=f"Proses OCR melebihi batas tunggu Load Balancer ({read_timeout} dtk), namun worker masih menyelesaikannya di latar belakang. Cek menu Monitor Batch. ({exc})",
             )
         except Exception as exc:
             last_exc = exc

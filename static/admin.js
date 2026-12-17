@@ -4984,5 +4984,34 @@
     }
   });
 
+  document.querySelectorAll(".js-enrich-id-pack").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "⏳ Memperkaya...";
+      try {
+        const res = await apiFetch("/api/admin/id-knowledge/enrich", { method: "POST" });
+        const d = await res.json();
+        if (res.ok) {
+          showToast(
+            `✨ Paket Indonesia aktif! +${d.templates_added || 0} Template, +${d.learning_rules_added || 0} Learning Rules, +${d.vocabulary_added || 0} Kamus (cakupan ${d.classes_covered || 0} Class).`,
+            "success",
+            5500
+          );
+          if (typeof loadTemplates === "function") loadTemplates();
+          if (typeof loadLearning === "function") loadLearning();
+          if (typeof loadVocabulary === "function") loadVocabulary();
+        } else {
+          showToast(d.detail || "Gagal memperkaya paket Indonesia.", "error");
+        }
+      } catch (err) {
+        showToast("Gagal memperkaya paket Indonesia: " + err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    });
+  });
+
   bootstrapAdmin();
 })();

@@ -1,0 +1,111 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ocr-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PGDATABASE:-OCR_Onpremises_db}
+      POSTGRES_USER: ${PGUSER:-postgres}
+      POSTGRES_PASSWORD: ${PGPASSWORD:-ChangeMeStrongPass2026!}
+    volumes:
+      - ocr_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PGUSER:-postgres} -d ${PGDATABASE:-OCR_Onpremises_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - ocr_net
+
+  ocr-engine-1:
+    build:
+      context: ./3_OCR_Engine_Service
+      dockerfile: Dockerfile
+    image: ocr-onpremise/ocr-engine:latest
+    container_name: ocr-engine-1
+    restart: unless-stopped
+    environment:
+      INTERNAL_OCR_TOKEN: ${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
+    volumes:
+      - ../models:/app/models:ro
+    expose:
+      - "8012"
+    ports:
+      - "${OCR_ENGINE_1_PORT:-8012}:8012"
+    networks:
+      - ocr_net
+
+  ocr-engine-2:
+    image: ocr-onpremise/ocr-engine:latest
+    container_name: ocr-engine-2
+    restart: unless-stopped
+    profiles: ["scale"]
+    environment:
+      INTERNAL_OCR_TOKEN: ${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}
+      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
+    volumes:
+      - ../models:/app/models:ro
+    expose:
+      - "8012"
+    ports:
+      - "${OCR_ENGINE_2_PORT:-8013}:8012"
+    networks:
+      - ocr_net
+
+  backend-core:
+    build:
+      context: ./2_Backend_Core_API_CMS
+      dockerfile: Dockerfile
+    image: ocr-onpremise/backend-core:latest
+    container_name: ocr-backend-core
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ocr-engine-1:
+        condition: service_started
+    environment:
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: ${PGDATABASE:-OCR_Onpremises_db}
+      PGUSER: ${PGUSER:-postgres}
+      PGPASSWORD: ${PGPASSWORD:-ChangeMeStrongPass2026!}
+      OCR_ADMIN_USERNAME: ${OCR_ADMIN_USERNAME:-admin}
+      OCR_ADMIN_PASSWORD: ${OCR_ADMIN_PASSWORD:-Admin@1234}
+      OCR_SECRET_KEY: ${OCR_SECRET_KEY:-change-this-64-char-random-secret-key-in-production}
+      OCR_ENGINE_URLS: ${OCR_ENGINE_URLS:-http://ocr-engine-1:8012}
+      INTERNAL_OCR_TOKEN: ${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}
+    volumes:
+      - ocr_storage:/app/storage
+    expose:
+      - "8010"
+    ports:
+      - "${BACKEND_PORT:-8010}:8010"
+    networks:
+      - ocr_net
+
+  frontend-web:
+    build:
+      context: ./1_Frontend_Server
+      dockerfile: Dockerfile
+    image: ocr-onpremise/frontend-web:latest
+    container_name: ocr-frontend-web
+    restart: unless-stopped
+    depends_on:
+      - backend-core
+    environment:
+      BACKEND_API_URL: ${BACKEND_API_URL:-http://backend-core:8010}
+      INTERNAL_OCR_TOKEN: ${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    networks:
+      - ocr_net
+
+volumes:
+  ocr_pgdata:
+  ocr_storage:
+
+networks:
+  ocr_net:
+    driver: bridge

@@ -1360,22 +1360,73 @@ def parse_specialized_business_doc(dtype: str, lines: List[str]) -> Dict[str, An
         }
     elif dtype == "struk_belanja":
         top_store = next((ln.strip() for ln in lines[:3] if len(ln.strip()) >= 3 and not re.search(r"^\d+$", ln.strip())), None)
+        if top_store:
+            top_store = re.sub(r"\bFERTAMINA\b", "PERTAMINA", top_store, flags=re.IGNORECASE)
         metode = "Tunai" if re.search(r"\b(TUNAI|CASH)\b", full_text, re.IGNORECASE) else (
-            "QRIS / Non-Tunai" if re.search(r"\b(QRIS|DEBIT|KREDIT|BCA|MANDIRI|OVO|GOPAY|DANA)\b", full_text, re.IGNORECASE) else None
+            "QRIS / Non-Tunai" if re.search(r"\b(QRIS|DEBIT|KREDIT|BCA|MANDIRI|OVO|GOPAY|DANA|EDC|VISA|MASTERCARD)\b", full_text, re.IGNORECASE) else None
         )
+        # Strict date extraction (Indonesian & numeric, bounded so nota numbers like 2.2.008919 are NEVER matched)
+        _id_month_date = _grab(
+            r"(?<!\d)(\d{1,2}\s+(?:Jan(?:uari)?|Feb(?:ruari)?|Mar(?:et)?|Apr(?:il)?|Mei|May|Jun(?:i)?|Jul(?:i)?|Agu(?:stus)?|Aug(?:ust)?|Sep(?:tember)?|Okt(?:ober)?|Oct(?:ober)?|Nov(?:ember)?|Des(?:ember)?|Dec(?:ember)?)\s+(?:19|20)\d{2}(?:\s+\d{1,2}[:.]\d{2}(?:[:.]\d{2})?)?)(?!\d)"
+        )
+        _num_date = None
+        for m_dt in re.finditer(
+            r"(?<!\d)(\d{1,2})[/\-](\d{1,2})[/\-]((?:19|20)\d{2}|\d{2})(?:\s+(\d{1,2}:\d{2}(?::\d{2})?))?(?!\d)",
+            full_text,
+        ):
+            d_i, mo_i = int(m_dt.group(1)), int(m_dt.group(2))
+            if 1 <= d_i <= 31 and 1 <= mo_i <= 12:
+                _num_date = m_dt.group(0).strip()
+                break
+        if not _num_date:
+            m_iso = re.search(r"(?<!\d)((?:19|20)\d{2}[/\-]\d{2}[/\-]\d{2}(?:\s+\d{2}:\d{2}(?::\d{2})?)?)(?!\d)", full_text)
+            if m_iso:
+                _num_date = m_iso.group(1).strip()
+
+        # Cross-line Total capture (handles "Total\nRp. 220.000" or "Total : Rp. 220.000")
+        _total_bayar = _grab(
+            rf"(?:Grand\s*Total|Total\s*Bayar|Total\s*Belanja|Total\s*Tagihan|Jumlah\s*Bayar|Total)\s*[:\-]?\s*(?:\n\s*)?{money_pat}"
+        )
+        # Smart arithmetic fallback for fuel/unit receipts (e.g., Liter 22,00 x Harga/liter Rp. 10.000 = 220.000)
+        if not _total_bayar:
+            m_qty = re.search(r"(?:Liter|Volume|Qty|Jumlah)\s*[:\-]?\s*(\d+(?:[.,]\d{1,3})?)", full_text, re.IGNORECASE)
+            m_price = re.search(r"(?:Harga\s*/\s*(?:liter|ltr|unit|pcs)|Price)\s*[:\-]?\s*(?:Rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d{3,})", full_text, re.IGNORECASE)
+            if m_qty and m_price:
+                try:
+                    qty_f = float(m_qty.group(1).replace(",", "."))
+                    price_i = int(re.sub(r"[^\d]", "", m_price.group(1)))
+                    calc_total = int(round(qty_f * price_i))
+                    if 100 <= calc_total <= 500_000_000:
+                        _total_bayar = f"Rp {calc_total:,}".replace(",", ".")
+                except Exception:
+                    pass
+        # Final fallback: largest currency-formatted value in the bottom half of the receipt
+        if not _total_bayar:
+            bot_text = "\n".join(lines[len(lines) // 2 :])
+            cands = re.findall(r"(?:Rp\.?\s*)?(\d{1,3}(?:[.,]\d{3})+)(?!\d)", bot_text, re.IGNORECASE)
+            best_val, best_str = 0, None
+            for c_num in cands:
+                try:
+                    v_i = int(re.sub(r"[^\d]", "", c_num))
+                    if 500 <= v_i <= 500_000_000 and v_i > best_val:
+                        best_val = v_i
+                        best_str = f"Rp {v_i:,}".replace(",", ".")
+                except Exception:
+                    pass
+            _total_bayar = best_str
+
         fields = {
             "nama_toko": top_store,
-            "alamat_toko": next((ln.strip() for ln in lines[1:5] if re.search(r"\b(SPBU|JL\.?|JALAN|RUKO|MALL|JAKARTA|BEKASI|BANDUNG|SURABAYA|SOLO|MANAHAN|SEMARANG)\b", ln, re.IGNORECASE)), None),
-            "tanggal_waktu": _grab(r"(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|Mei|May|Jun|Jul|Agu|Aug|Sep|Okt|Oct|Nov|Des|Dec)[a-z]*\s+(?:19|20)\d{2}(?:\s+\d{2}:\d{2}(?::\d{2})?)?)")
-            or _grab(r"(\d{1,2}[/\-\.]\d{1,2}[/\-\.](?:(?:19|20)\d{2}|\d{2})(?:\s+\d{2}:\d{2}(?::\d{2})?)?)"),
-            "no_struk": _grab(r"(?:Nomor\s*Nota|No\.?\s*(?:Nota|Struk|Bon|Trx|Transaksi)|Receipt\s*#?)\s*[:#\-]?\s*([A-Z0-9\-\/\.]{3,})"),
+            "alamat_toko": next((ln.strip() for ln in lines[1:6] if re.search(r"\b(SPBU|JL\.?|JALAN|RUKO|MALL|JAKARTA|BEKASI|BANDUNG|SURABAYA|SOLO|MANAHAN|SEMARANG|MEDAN|MAKASSAR|DENPASAR|YOGYAKARTA|MALANG|TANGERANG|DEPOK|BOGOR)\b", ln, re.IGNORECASE)), None),
+            "tanggal_waktu": _id_month_date or _num_date,
+            "no_struk": _grab(r"(?:Nomor\s*Nota|No\.?\s*(?:Nota|Struk|Bon|Trx|Transaksi|Ref)|Receipt\s*#?)\s*[:#\-]?\s*([A-Z0-9\-\/\.]{3,})"),
             "kasir": _grab(r"(?:Kasir|Cashier|Operator)\s*[:\-]\s*([^\n]+)"),
-            "subtotal": _grab(rf"(?:Sub\s*Total|Subtotal)\s*[:\-]?\s*{money_pat}"),
-            "diskon": _grab(rf"(?:Diskon|Discount|Potongan)\s*[:\-]?\s*{money_pat}"),
-            "ppn": _grab(rf"(?:PPN|Tax|VAT)\s*[:\-]?\s*{money_pat}"),
-            "total_bayar": _grab(rf"(?:Grand\s*Total|Total\s*Bayar|Total\s*Belanja|Total)\s*[:\-]?\s*{money_pat}"),
+            "subtotal": _grab(rf"(?:Sub\s*Total|Subtotal)\s*[:\-]?\s*(?:\n\s*)?{money_pat}"),
+            "diskon": _grab(rf"(?:Diskon|Discount|Potongan)\s*[:\-]?\s*(?:\n\s*)?{money_pat}"),
+            "ppn": _grab(rf"(?:PPN|Tax|VAT)\s*[:\-]?\s*(?:\n\s*)?{money_pat}"),
+            "total_bayar": _total_bayar,
             "metode_pembayaran": metode,
-            "kembalian": _grab(rf"(?:Kembalian|Kembali|Change)\s*[:\-]?\s*{money_pat}"),
+            "kembalian": _grab(rf"(?:Kembalian|Kembali|Change)\s*[:\-]?\s*(?:\n\s*)?{money_pat}"),
         }
     elif dtype == "rekening_koran":
         bank_m = re.search(r"\b(BANK\s+[A-Z]+|BCA|MANDIRI|BNI|BRI|CIMB\s*NIAGA|PERMATA|DANAMON|OCBC|BSI|BTN)\b", full_text, re.IGNORECASE)
@@ -1424,18 +1475,32 @@ def parse_specialized_business_doc(dtype: str, lines: List[str]) -> Dict[str, An
             )
         return {"document_type": "rekening_koran", "fields": fields, "line_items": rk_items}
     elif dtype == "bond":
-        j_m = re.search(r"\b(BANK\s*GARANSI|SURETY\s*BOND|PERFORMANCE\s*BOND|BID\s*BOND|ADVANCE\s*PAYMENT\s*BOND|JAMINAN\s*PELAKSANAAN|JAMINAN\s*PENAWARAN)\b", full_text, re.IGNORECASE)
+        j_m = re.search(
+            r"\b(BANK\s*GARANS[I1]|GARANS[I1]\s*BANK|SURETY\s*BOND|PERFORMANCE\s*BOND|BID\s*BOND|ADVANCE\s*PAYMENT\s*BOND|MAINTENANCE\s*BOND|CUSTOMS\s*BOND|JAMINAN\s*(?:PELAKSANAAN|PENAWARAN|UANG\s*MUKA|PEMELIHARAAN)|OBLIGASI)\b",
+            full_text,
+            re.IGNORECASE,
+        )
+        _bond_date_pat = r"(\d{1,2}\s+(?:Jan(?:uari)?|Feb(?:ruari)?|Mar(?:et)?|Apr(?:il)?|Mei|May|Jun(?:i)?|Jul(?:i)?|Agu(?:stus)?|Aug(?:ust)?|Sep(?:tember)?|Okt(?:ober)?|Oct(?:ober)?|Nov(?:ember)?|Des(?:ember)?|Dec(?:ember)?)\s+(?:19|20)\d{2}|\d{1,2}[/\-\.]\d{1,2}[/\-\.](?:19|20)\d{2})"
+        _bond_val = _grab(
+            rf"(?:Nilai\s*Jaminan|Jumlah\s*Jaminan|Sebesar|Sejumlah|Maximum\s*Amount|Sum\s*Insured|Amount)\s*[:\-]?\s*(?:\n\s*)?{money_pat}"
+        )
+        if not _bond_val:
+            # Fallback: largest Rp/IDR/USD amount on the bond document
+            _b_cands = re.findall(r"(?:Rp\.?|IDR|USD)\s*(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?)", full_text, re.IGNORECASE)
+            if _b_cands:
+                _b_cands.sort(key=lambda s: int(re.sub(r"[^\d]", "", s.split(",")[0]) or 0), reverse=True)
+                _bond_val = f"Rp {_b_cands[0]}"
         fields = {
-            "jenis_bond": j_m.group(1).upper() if j_m else None,
-            "no_bond": _grab(r"(?:No\.?\s*(?:Bond|Jaminan|Garansi|Sertifikat)|Nomor)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\-\/\.]{3,})"),
-            "penerbit_bank_asuransi": _grab(r"(?:Penerbit|Penjamin|Surety|Bank)\s*[:\-]\s*([^\n]+)") or _grab(r"^((?:PT\.?\s*ASURANSI|BANK)\s+[^\n]+)"),
-            "principal_terjamin": _grab(r"(?:Terjamin|Principal)\s*[:\-]\s*([^\n]+)"),
-            "beneficiary_penerima": _grab(r"(?:Penerima\s*Jaminan|Beneficiary|Obligee)\s*[:\-]\s*([^\n]+)"),
-            "nilai_jaminan": _grab(rf"(?:Nilai\s*Jaminan|Sebesar|Amount|Jumlah\s*Jaminan)\s*[:\-]?\s*{money_pat}"),
+            "jenis_bond": re.sub(r"1", "I", j_m.group(1).upper()) if j_m else None,
+            "no_bond": _grab(r"(?:No\.?\s*(?:Bond|Jaminan|Garansi|Sertifikat|Polis)|BG\s*No\.?|Ref\.?\s*No\.?|Nomor)\s*[:#\-]?\s*(?:\n\s*)?([A-Z0-9][A-Z0-9\-\/\.]{3,})"),
+            "penerbit_bank_asuransi": _grab(r"(?:Penerbit|Penjamin|Surety|Bank\s*Penerbit|Bank)\s*[:\-]\s*(?:\n\s*)?([^\n]+)") or _grab(r"^((?:PT\.?\s*ASURANSI|PT\.?\s*BANK|BANK)\s+[^\n]+)"),
+            "principal_terjamin": _grab(r"(?:Terjamin|Principal|Atas\s*Permintaan)\s*[:\-]?\s*(?:\n\s*)?([^\n]+)"),
+            "beneficiary_penerima": _grab(r"(?:Penerima\s*Jaminan|Beneficiary|Obligee|Kepada\s*Yth\.?)\s*[:\-]?\s*(?:\n\s*)?([^\n]+)"),
+            "nilai_jaminan": _bond_val,
             "mata_uang": "USD" if "USD" in full_text.upper() else "IDR",
-            "tanggal_terbit": _grab(rf"(?:Tanggal\s*Terbit|Dikeluarkan|Date\s*of\s*Issue)\s*[:\-]?\s*{date_pat}"),
-            "tanggal_jatuh_tempo": _grab(rf"(?:Berlaku\s*Sampai|Jatuh\s*Tempo|Expiry\s*Date)\s*[:\-]?\s*{date_pat}"),
-            "proyek_kontrak_ref": _grab(r"(?:Proyek|Pekerjaan|No\.?\s*Kontrak)\s*[:\-]\s*([^\n]+)"),
+            "tanggal_terbit": _grab(rf"(?:Tanggal\s*Terbit|Dikeluarkan(?:\s*tanggal)?|Mulai\s*Berlaku|Date\s*of\s*Issue)\s*[:\-]?\s*{_bond_date_pat}") or _grab(_bond_date_pat),
+            "tanggal_jatuh_tempo": _grab(rf"(?:Berlaku\s*Sampai(?:\s*Dengan)?|Sampai\s*Dengan|s/?d|Jatuh\s*Tempo|Expiry\s*Date|Valid\s*Until)\s*[:\-]?\s*{_bond_date_pat}"),
+            "proyek_kontrak_ref": _grab(r"(?:Proyek|Pekerjaan|No\.?\s*Kontrak|No\.?\s*SPK|Contract\s*No\.?)\s*[:\-]?\s*(?:\n\s*)?([^\n]+)"),
         }
     elif dtype == "akta":
         ja_m = re.search(r"\b(AKTA\s+(?:KELAHIRAN|PENDIRIAN|NOTARIS|PERUBAHAN|JUAL\s*BELI|NIKAH|KEMATIAN))\b", full_text, re.IGNORECASE)
@@ -1497,16 +1562,20 @@ def parse_specialized_business_doc(dtype: str, lines: List[str]) -> Dict[str, An
 def parse_document(doc_type: str, blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Dispatch OCR blocks to the appropriate structured or unstructured parser."""
     dtype = (doc_type or "general").lower()
+    from app.fixed_layout_engine import apply_fixed_layout_fallback
+
     if dtype == "ktp":
-        return parse_ktp(blocks)
+        return apply_fixed_layout_fallback("ktp", blocks, parse_ktp(blocks))
     if dtype == "npwp":
-        return parse_npwp(blocks)
+        return apply_fixed_layout_fallback("npwp", blocks, parse_npwp(blocks))
     if dtype == "kk":
-        return parse_kk(blocks)
+        return apply_fixed_layout_fallback("kk", blocks, parse_kk(blocks))
     if dtype == "paspor":
-        return parse_paspor(blocks)
+        return apply_fixed_layout_fallback("paspor", blocks, parse_paspor(blocks))
     if dtype == "sim":
-        return parse_sim(blocks)
+        return apply_fixed_layout_fallback("sim", blocks, parse_sim(blocks))
+    if dtype == "kartu_indonesia_sehat":
+        return apply_fixed_layout_fallback("kartu_indonesia_sehat", blocks, {"document_type": "kartu_indonesia_sehat", "fields": {}})
     if dtype == "invoice":
         return parse_invoice(blocks)
     if dtype == "kwitansi":
@@ -1514,7 +1583,7 @@ def parse_document(doc_type: str, blocks: List[Dict[str, Any]]) -> Dict[str, Any
     if dtype == "faktur_pajak":
         return parse_faktur_pajak(blocks)
     if dtype == "stnk":
-        return parse_stnk(blocks)
+        return apply_fixed_layout_fallback("stnk", blocks, parse_stnk(blocks))
     if dtype == "slip_gaji":
         return parse_slip_gaji(blocks)
     if dtype == "table":

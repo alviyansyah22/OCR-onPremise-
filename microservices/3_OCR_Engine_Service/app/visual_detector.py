@@ -420,7 +420,7 @@ def detect_signatures(
     doc_category: str = "general",
 ) -> List[Dict[str, Any]]:
     """Detect handwritten signatures (Tanda Tangan) accurately across KTP, Invoices, Kwitansi & Contracts."""
-    if doc_category == "npwp":
+    if doc_category in ("npwp", "struk_belanja"):
         return []
 
     h, w = image.shape[:2]

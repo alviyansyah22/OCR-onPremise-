@@ -95,7 +95,7 @@ def _encode_image_for_gemini(image_bgr: np.ndarray, max_side: int = 2048) -> str
     if max(h, w) > max_side:
         scale = max_side / float(max(h, w))
         img = cv2.resize(image_bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
-    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 96])
     if not ok:
         raise ValueError("Gagal mengonversi gambar untuk Gemini Vision.")
     return base64.b64encode(buf.tobytes()).decode("ascii")
@@ -156,7 +156,7 @@ def run_gemini_page_ocr(
 
     prompt = (
         "Anda adalah mesin OCR & ekstraksi metadata dokumen enterprise Indonesia & Inggris berakurasi sangat tinggi. "
-        "Baca SELURUH teks pada gambar dokumen ini secara presisi (termasuk tulisan tangan, angka, tabel, dan stempel). "
+        "Baca SELURUH teks pada gambar dokumen ini secara presisi (termasuk tulisan tangan, angka, tabel, stempel, dan karakter tunggal kecil seperti Gol. Darah KTP: bedakan secara visual antara A, B, AB, O, atau '-' — jangan menebak '-' jika tercetak huruf O/A/B/AB). "
         f"Jenis dokumen yang diminta: {dt}.{schema_hint}\n"
         "Jika dokumen memiliki tabel daftar barang/jasa (Invoice/PO/Kwitansi), ekstrak juga barisnya ke 'items' "
         "(array objek {description, qty, unit_price, total}).\n"
@@ -186,6 +186,9 @@ def run_gemini_page_ocr(
         ],
         "generationConfig": {
             "temperature": 0.0,
+            "topK": 1,
+            "topP": 0.1,
+            "seed": 42,
             "responseMimeType": "application/json",
         },
     }

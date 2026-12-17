@@ -3471,6 +3471,30 @@ def api_bulk_verification_action(
 
 
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Indonesian Enterprise IDP Knowledge Pack (1-Click Enrich for Existing Classes)
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/admin/id-knowledge/enrich")
+def api_enrich_indonesian_knowledge(
+    admin: AuthContext = Depends(require_admin),
+) -> Dict[str, Any]:
+    from app.id_knowledge_pack import enrich_indonesian_knowledge
+
+    res = enrich_indonesian_knowledge(actor=admin.actor)
+    invalidate_vocab_cache()
+    write_audit_log(
+        actor=admin.actor,
+        auth_method=admin.auth_method,
+        action="knowledge.enrich_indonesia",
+        resource_type="idp_knowledge_pack",
+        ip_address=admin.ip_address,
+        details=res,
+    )
+    return res
+
+
 # Custom Vocabulary / Dictionary Manager
 # ---------------------------------------------------------------------------
 

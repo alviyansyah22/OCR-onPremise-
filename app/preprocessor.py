@@ -648,18 +648,22 @@ def preprocess_image(
         img = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)
         applied_steps.append("grayscale")
 
-    # Pre-flight Quality Analysis + Automatic Faint/Thermal Ink Restorer
+    # Pre-flight Quality Analysis + Automatic Faint/Thermal/Dot-Matrix Ink Restorer
     quality = analyze_image_quality(img)
     if quality.get("is_faint_thermal") and not opts.binarize and not opts.handwriting_mode:
-        # Gently restore faded thermal receipt / low-contrast print ink
+        # Restore faded thermal receipt, dot-matrix print, or faint carbon-copy ink
         gray_th = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         bg_th = cv2.GaussianBlur(gray_th, (0, 0), sigmaX=21, sigmaY=21)
         restored = cv2.divide(gray_th, np.maximum(bg_th, 1), scale=255)
-        restored = np.clip((restored.astype(np.float32) - 18.0) * 1.15, 0, 255).astype(np.uint8)
-        img = cv2.cvtColor(restored, cv2.COLOR_GRAY2BGR)
-        applied_steps.append("auto_thermal_restore")
+        # Gentle dot-matrix stroke closing (reconnects broken dots without thickening normal text)
+        inv = 255 - restored
+        closed_inv = cv2.morphologyEx(inv, cv2.MORPH_CLOSE, np.ones((2, 2), np.uint8))
+        reconnected = 255 - np.maximum(inv, (closed_inv.astype(np.float32) * 0.85).astype(np.uint8))
+        reconnected = np.clip((reconnected.astype(np.float32) - 20.0) * 1.18, 0, 255).astype(np.uint8)
+        img = cv2.cvtColor(reconnected, cv2.COLOR_GRAY2BGR)
+        applied_steps.append("auto_thermal_dotmatrix_restore")
         quality = analyze_image_quality(img)
-        quality["auto_enhanced"] = "Thermal / Tinta Pudar Diperkuat"
+        quality["auto_enhanced"] = "Thermal / Dot-Matrix Diperkuat"
     elif quality.get("is_blurry") and not opts.sharpen:
         img = _sharpen_text(img)
         applied_steps.append("auto_blur_sharpen")
@@ -685,6 +689,10 @@ def preset_options_for_doc_type(doc_type: str) -> PreprocessOptions:
     if doc_type == "invoice":
         return PreprocessOptions(
             auto_orient=True, denoise=False, enhance_contrast=True, deskew=True, max_side=2400, min_side=800
+        )
+    if doc_type in ("struk_belanja", "bond"):
+        return PreprocessOptions(
+            auto_orient=True, denoise=True, enhance_contrast=True, deskew=True, max_side=2400, min_side=1100
         )
     if doc_type == "table":
         return PreprocessOptions(

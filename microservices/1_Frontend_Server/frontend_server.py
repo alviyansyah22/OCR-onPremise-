@@ -126,13 +126,14 @@ async def proxy_to_backend(request: Request, path: str = ""):
         req_headers["X-Forwarded-For"] = request.client.host
 
     body = await request.body()
+    req_timeout = 1800 if target_path.startswith("/api/ocr/batch") else 300
     try:
         upstream = _session.request(
             method=request.method,
             url=url,
             headers=req_headers,
             data=body if body else None,
-            timeout=180,
+            timeout=(10, req_timeout),
             allow_redirects=False,
         )
     except Exception as exc:
