@@ -296,79 +296,233 @@ def _fill_ktp_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any], 
 # 2. NPWP Positional Slot Engine
 # ---------------------------------------------------------------------------
 def _fill_npwp_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any], full_text: str) -> None:
+    from app.parsers import is_npwp_watermark_noise
+
+    clean_blocks = [b for b in pblocks if not is_npwp_watermark_noise(b["text"])]
+    clean_text = "\n".join(b["text"] for b in clean_blocks)
+
     if _is_empty(fields.get("no_npwp")):
-        m = re.search(r"\b(\d{2}\.\d{3}\.\d{3}\.\d-\d{3}\.\d{3})\b", full_text)
+        m = re.search(r"(?<!\d)(\d{2}\.\d{3}\.\d{3}\.\d-\d{3}\.\d{3})(?!\d)", clean_text)
         if m:
             fields["no_npwp"] = m.group(1)
     if _is_empty(fields.get("nik_npwp16")):
-        m16 = re.search(r"\b(\d{4}\s?\d{4}\s?\d{4}\s?\d{4})\b", full_text)
+        m16 = re.search(r"\b(\d{4}\s?\d{4}\s?\d{4}\s?\d{4})\b", clean_text)
         if m16:
             fields["nik_npwp16"] = re.sub(r"\s+", "", m16.group(1))
 
-    ry_num = next((b["ry"] for b in pblocks if re.search(r"\d{2}\.\d{3}\.\d{3}|\d{15,16}", b["text"])), 0.25)
-    ry_kpp = next((b["ry"] for b in pblocks if re.search(r"\bKPP\b", b["text"], re.IGNORECASE)), 0.82)
+    ry_npwp = next((b["ry"] for b in clean_blocks if re.search(r"\d{2}\.\d{3}\.\d{3}", b["text"])), 0.25)
+    ry_nik = next((b["ry"] for b in clean_blocks if re.search(r"\bNIK\b|\d{16}", b["text"], re.IGNORECASE)), None)
+    ry_kpp = next((b["ry"] for b in clean_blocks if re.search(r"\bKPP\b", b["text"], re.IGNORECASE)), 0.92)
 
-    below = [
+    _addr_cue = re.compile(r"\b(?:JL\.?|JLN\.?|JALAN|KP\.?|KEL\.?|KEC\.?|RT|RW|NO\.\s*\d|BLOK|JAKARTA|BANDUNG|SURABAYA|KAB\.?|KOTA)\b", re.IGNORECASE)
+
+    # Nama Wajib Pajak sits strictly between NPWP line and NIK line (or address cue)
+    y_name_hi = (ry_nik - 0.01) if (ry_nik is not None and ry_nik > ry_npwp) else (ry_kpp - 0.01)
+    name_cands = [
         _clean_val(b["text"])
-        for b in pblocks
-        if (ry_num + 0.02) < b["ry"] < (ry_kpp - 0.01)
-        and not re.search(r"^(?:NPWP|NPWP16|DIREKTORAT|KEMENTERIAN|TERDAFTAR)", b["text"], re.IGNORECASE)
+        for b in clean_blocks
+        if (ry_npwp + 0.015) < b["ry"] < y_name_hi
+        and not re.search(r"^(?:NPWP|NPWP16|NIK|DIREKTORAT|KEMENTERIAN|TERDAFTAR)", b["text"], re.IGNORECASE)
+        and not _addr_cue.search(b["text"])
     ]
-    if below:
-        _set_if_empty(fields, "nama_wajib_pajak", below[0].upper())
-    if len(below) >= 2:
-        _set_if_empty(fields, "alamat", ", ".join(below[1:4]).upper())
+    if name_cands:
+        _set_if_empty(fields, "nama_wajib_pajak", name_cands[0].upper())
+
+    # Alamat sits after NIK (or after Nama) and before KPP
+    y_addr_lo = (ry_nik + 0.015) if (ry_nik is not None and ry_nik > ry_npwp) else (ry_npwp + 0.08)
+    addr_cands = [
+        _clean_val(b["text"])
+        for b in clean_blocks
+        if y_addr_lo < b["ry"] < (ry_kpp - 0.005)
+        and not re.search(r"^(?:NPWP|NPWP16|NIK|KPP|TERDAFTAR)", b["text"], re.IGNORECASE)
+        and not re.search(r"\d{16}", b["text"])
+    ]
+    if addr_cands:
+        _set_if_empty(fields, "alamat", ", ".join(addr_cands[:4]).upper())
+
     if _is_empty(fields.get("kpp")):
-        m_kpp = re.search(r"(KPP\s+[A-Z0-9\s\.\-]{3,40})", full_text, re.IGNORECASE)
+        m_kpp = re.search(r"(KPP\s+[A-Z0-9\s\.\-]{3,40})", clean_text, re.IGNORECASE)
         if m_kpp:
             fields["kpp"] = m_kpp.group(1).strip().upper()
     if _is_empty(fields.get("tanggal_terdaftar")):
-        m_dt = re.search(r"\b(\d{2}[\-\/]\d{2}[\-\/](?:19|20)\d{2})\b", full_text)
+        m_dt = re.search(r"\b(\d{2}[\-\/]\d{2}[\-\/](?:19|20)\d{2})\b", clean_text)
         if m_dt:
             fields["tanggal_terdaftar"] = m_dt.group(1)
 
 
 # ---------------------------------------------------------------------------
-# 3. Kartu Keluarga (KK) Positional Slot Engine (Left & Right Metadata Columns)
+# 3. Kartu Keluarga (KK) Positional Slot Engine (Old & New KK + 38 Provinces)
 # ---------------------------------------------------------------------------
+_ID_PROVINCES_38 = (
+    "ACEH", "SUMATERA UTARA", "SUMATERA BARAT", "RIAU", "KEPULAUAN RIAU", "JAMBI",
+    "SUMATERA SELATAN", "KEPULAUAN BANGKA BELITUNG", "BENGKULU", "LAMPUNG",
+    "DKI JAKARTA", "BANTEN", "JAWA BARAT", "JAWA TENGAH", "DI YOGYAKARTA", "JAWA TIMUR",
+    "BALI", "NUSA TENGGARA BARAT", "NUSA TENGGARA TIMUR",
+    "KALIMANTAN BARAT", "KALIMANTAN TENGAH", "KALIMANTAN SELATAN", "KALIMANTAN TIMUR", "KALIMANTAN UTARA",
+    "SULAWESI UTARA", "GORONTALO", "SULAWESI TENGAH", "SULAWESI BARAT", "SULAWESI SELATAN", "SULAWESI TENGGARA",
+    "MALUKU", "MALUKU UTARA",
+    "PAPUA", "PAPUA BARAT", "PAPUA SELATAN", "PAPUA TENGAH", "PAPUA PEGUNUNGAN", "PAPUA BARAT DAYA",
+)
+_KK_LABEL_GARBAGE_RE = re.compile(
+    r"^(?:KODE\s*P[EO]S|SATER\s*/\s*KOTA|KABUPATEN\s*/\s*KOTA|KAB\.?\s*/\s*KOTA|DESA\s*/\s*KELURA\w*|"
+    r"NAMA\s*KEP[AE]LA\w*|RT\s*/\s*RW|PROVIN[SC]I|KECAMATAN|ALAMAT|JASIS|JENIS\s*KELAMIN|"
+    r"HAMA\s*LANGLAP|NAMA\s*LENGKAP|TEMP[AI]T\s*LA[BH]IR|JENILA\s*PATUGAN)$",
+    re.IGNORECASE,
+)
+
+
+def _is_kk_garbage(val: Any) -> bool:
+    s = _clean_val(str(val or ""))
+    if not s:
+        return True
+    if _KK_LABEL_GARBAGE_RE.match(s):
+        return True
+    if re.fullmatch(r"\d{1,4}", s):
+        return True
+    return False
+
+
+def _match_province_38(txt: str) -> Optional[str]:
+    norm = re.sub(r"[^A-Z\s]", " ", _clean_val(txt).upper())
+    norm = re.sub(r"\s+", " ", norm).strip()
+    for prov in _ID_PROVINCES_38:
+        if prov in norm:
+            return prov
+    return None
+
+
+def _clean_kk_region_val(txt: str) -> str:
+    s = _clean_val(txt)
+    # Strip stray single-letter OCR colon/bullet prefix like "E LUWU TIHUR" or ": SULAWESI SELATAN"
+    s = re.sub(r"^[EILF:\-]\s+(?=[A-Z]{3,})", "", s).strip()
+    s = re.sub(r"\bTIHUR\b", "TIMUR", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bBAR4T\b", "BARAT", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bSELAT4N\b", "SELATAN", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bUTAR4\b", "UTARA", s, flags=re.IGNORECASE)
+    return s.upper()
+
+
 def _fill_kk_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any], full_text: str) -> None:
+    # 0) Sanitize blatantly invalid / label-garbage values produced by primary parser on noisy scans
+    if not _is_empty(fields.get("rt_rw")) and not re.fullmatch(r"\d{1,3}\s*/\s*\d{1,3}", str(fields["rt_rw"]).strip()):
+        fields["rt_rw"] = None
+    if not _is_empty(fields.get("kode_pos")) and not re.fullmatch(r"[1-9]\d{4}", str(fields["kode_pos"]).strip()):
+        fields["kode_pos"] = None
+    for fk in ("provinsi", "kabupaten_kota", "kecamatan", "desa_kelurahan", "alamat"):
+        if not _is_empty(fields.get(fk)) and _is_kk_garbage(fields.get(fk)):
+            fields[fk] = None
+
     if _is_empty(fields.get("no_kk")):
-        m_kk = re.search(r"\b(\d{16})\b", full_text)
+        m_kk = re.search(r"(?<!\d)(\d{16})(?!\d)", full_text)
         if m_kk:
             fields["no_kk"] = m_kk.group(1)
 
-    # Upper header block (between No. KK and table header "Nama Lengkap / NIK")
-    ry_tbl = next((b["ry"] for b in pblocks if re.search(r"NAMA\s+LENGKAP|JENIS\s+KELAMIN", b["text"], re.IGNORECASE) and b["ry"] > 0.20), 0.42)
-    ry_kk = next((b["ry"] for b in pblocks if re.search(r"\d{16}", b["text"]) and b["ry"] < 0.25), 0.10)
+    # Strict table header stop boundary (including typoed table headers like "Hama Langlap", "Tempit Labir")
+    ry_tbl = next(
+        (
+            b["ry"]
+            for b in pblocks
+            if b["ry"] > 0.14
+            and re.search(
+                r"(?:NAMA|HAMA)\s+L[AE]NG[KL]AP|JENIS\s+KELAMIN|TEMP[AEI]T\s+LA[BH]IR|JENILA\s+PATUGAN",
+                b["text"],
+                re.IGNORECASE,
+            )
+        ),
+        0.26,
+    )
+    ry_kk = next((b["ry"] for b in pblocks if re.search(r"\d{16}", b["text"]) and b["ry"] < 0.22), 0.10)
 
-    left_vals = [
-        _strip_known_label_prefix(b["text"], r"^(?:Nama\s*Kepala\s*Keluarga|Alamat|RT\s*/?\s*RW|Kode\s*Pos)\s*[:;\-]*\s*")
-        for b in pblocks
-        if (ry_kk + 0.02) < b["ry"] < (ry_tbl - 0.01) and 0.14 <= b["rx"] < 0.50
-    ]
-    left_vals = [v for v in left_vals if len(v) >= 2]
-    if len(left_vals) >= 1:
-        _set_if_empty(fields, "nama_kepala_keluarga", left_vals[0].upper())
-    if len(left_vals) >= 2:
-        _set_if_empty(fields, "alamat", left_vals[1].upper())
+    hdr_blocks = [b for b in pblocks if (ry_kk + 0.01) < b["ry"] < (ry_tbl - 0.008)]
+
+    # 1) Match 38 Indonesian Provinces directly from header blocks
+    for b in hdr_blocks:
+        prov = _match_province_38(b["text"])
+        if prov:
+            fields["provinsi"] = prov
+            break
+
+    # 2) Detect Old KK layout (Desa/Kelurahan on left OR Kode Pos on right) vs New KK layout
+    is_old_kk = any(
+        (re.search(r"DESA\s*/\s*KELURA", b["text"], re.IGNORECASE) and b["rx"] < 0.45)
+        or (re.search(r"KODE\s*P[EO]S", b["text"], re.IGNORECASE) and b["rx"] > 0.55)
+        for b in hdr_blocks
+    )
+
+    # 3) Right-side value column (strictly right of right-column labels: rx >= 0.72)
+    right_vals = []
+    for b in sorted(hdr_blocks, key=lambda x: x["ry"]):
+        if b["rx"] < 0.72:
+            continue
+        cleaned = _clean_kk_region_val(
+            _strip_known_label_prefix(
+                b["text"],
+                r"^(?:Desa\s*/?\s*Kelurahan|Kecamatan|Kabupaten\s*/?\s*Kota|Kode\s*P[eo]s|Provinsi)\s*[:;\-]*\s*",
+            )
+        )
+        if not cleaned or _is_kk_garbage(cleaned):
+            continue
+        if _match_province_38(cleaned):
+            fields["provinsi"] = _match_province_38(cleaned)
+            continue
+        if re.fullmatch(r"[1-9]\d{4}", cleaned):
+            _set_if_empty(fields, "kode_pos", cleaned)
+            continue
+        right_vals.append(cleaned)
+
+    if is_old_kk:
+        # Old KK right column: Row 1 = Kecamatan, Row 2 = Kabupaten/Kota, Row 3 = Kode Pos, Row 4 = Provinsi
+        if len(right_vals) >= 1:
+            _set_if_empty(fields, "kecamatan", right_vals[0])
+        if len(right_vals) >= 2:
+            _set_if_empty(fields, "kabupaten_kota", right_vals[1])
+    else:
+        # New KK right column: Desa/Kelurahan, Kecamatan, Kabupaten/Kota, Provinsi
+        for idx, key in enumerate(("desa_kelurahan", "kecamatan", "kabupaten_kota")):
+            if idx < len(right_vals):
+                _set_if_empty(fields, key, right_vals[idx])
+
+    # 4) Left-side value column (strictly right of left labels: 0.16 <= rx < 0.50)
+    left_vals = []
+    for b in sorted(hdr_blocks, key=lambda x: x["ry"]):
+        if not (0.16 <= b["rx"] < 0.50):
+            continue
+        cleaned = _clean_val(
+            _strip_known_label_prefix(
+                b["text"],
+                r"^(?:Nama\s*Kep[ae]la\s*Keluarga|Alamat|RT\s*/?\s*RW|Desa\s*/?\s*Kelurahan|Kode\s*Pos)\s*[:;\-]*\s*",
+            )
+        )
+        if not cleaned or _is_kk_garbage(cleaned):
+            continue
+        if re.fullmatch(r"\d{1,3}\s*/\s*\d{1,3}", cleaned):
+            _set_if_empty(fields, "rt_rw", cleaned.replace(" ", ""))
+            continue
+        if re.fullmatch(r"[1-9]\d{4}", cleaned):
+            _set_if_empty(fields, "kode_pos", cleaned)
+            continue
+        left_vals.append((b["ry"], cleaned.upper()))
+
+    # Assign left_vals smartly: if ry is closer to Nama Kepala Keluarga row vs Alamat row
+    ry_nkk_lbl = next((b["ry"] for b in hdr_blocks if re.search(r"KEP[AE]LA\s*KELUARGA", b["text"], re.IGNORECASE)), ry_kk + 0.03)
+    for ry_v, val_v in left_vals:
+        if abs(ry_v - ry_nkk_lbl) <= 0.010 and _is_empty(fields.get("nama_kepala_keluarga")):
+            fields["nama_kepala_keluarga"] = val_v
+        elif _is_empty(fields.get("alamat")):
+            fields["alamat"] = val_v
+        elif is_old_kk and _is_empty(fields.get("desa_kelurahan")):
+            fields["desa_kelurahan"] = val_v
+
+    # 5) Strict pattern fallback for RT/RW & Kode Pos in header only
+    hdr_text = "\n".join(b["text"] for b in hdr_blocks)
     if _is_empty(fields.get("rt_rw")):
-        m_rt = re.search(r"\b(\d{3}\s*/\s*\d{3})\b", full_text)
+        m_rt = re.search(r"\b(\d{3}\s*/\s*\d{3})\b", hdr_text)
         if m_rt:
             fields["rt_rw"] = m_rt.group(1).replace(" ", "")
     if _is_empty(fields.get("kode_pos")):
-        m_kp = re.search(r"\b([1-9]\d{4})\b", full_text)
+        m_kp = re.search(r"(?<!\d)([1-9]\d{4})(?!\d)", hdr_text)
         if m_kp:
             fields["kode_pos"] = m_kp.group(1)
-
-    right_vals = [
-        _strip_known_label_prefix(b["text"], r"^(?:Desa\s*/?\s*Kelurahan|Kecamatan|Kabupaten\s*/?\s*Kota|Provinsi)\s*[:;\-]*\s*")
-        for b in pblocks
-        if (ry_kk + 0.02) < b["ry"] < (ry_tbl - 0.01) and b["rx"] >= 0.62
-    ]
-    right_vals = [v for v in right_vals if len(v) >= 3]
-    for idx, key in enumerate(("desa_kelurahan", "kecamatan", "kabupaten_kota", "provinsi")):
-        if idx < len(right_vals):
-            _set_if_empty(fields, key, right_vals[idx].upper())
 
 
 # ---------------------------------------------------------------------------
@@ -478,28 +632,61 @@ def _fill_stnk_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any],
 
 
 # ---------------------------------------------------------------------------
-# 7. Paspor MRZ Mathematical Decoder (Anchor-Free!)
+# 7. Paspor MRZ Mathematical Decoder + Visual Biodata Grid (Anchor-Tolerant!)
 # ---------------------------------------------------------------------------
+_PASPOR_DATE_RE = re.compile(
+    r"\b(\d{1,2}\s*(?:JAN|FEB|MAR|APR|MEI|MAY|JUN|JUL|AGU|AUG|SEP|OKT|OCT|NOV|DES|DEC)\s*(?:19|20)\d{2})\b",
+    re.IGNORECASE,
+)
+
+
+def _format_paspor_date(raw: str) -> str:
+    m = re.match(r"^\s*(\d{1,2})\s*([A-Za-z]{3})\s*((?:19|20)\d{2})\s*$", raw.strip())
+    if not m:
+        return raw.strip().upper()
+    return f"{int(m.group(1)):02d} {m.group(2).upper()} {m.group(3)}"
+
+
 def _fill_paspor_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any], full_text: str) -> None:
+    # 0) Clean bogus no_reg if primary parser grabbed right-column typo label like 'KANRANANY'
+    if not _is_empty(fields.get("no_reg")) and not re.search(r"\d", str(fields["no_reg"])):
+        fields["no_reg"] = None
+
     lines = [ln.strip().replace(" ", "") for ln in full_text.splitlines() if ln.strip()]
-    mrz1 = next((ln for ln in lines if ln.startswith("P<") and len(ln) >= 28), None)
-    mrz2 = next((ln for ln in lines if re.match(r"^[A-Z0-9<]{9}\d[A-Z]{3}\d{6}\d[MF<]\d{6}\d", ln)), None)
+
+    # 1) MRZ Line 1 & Line 2 (tolerant to OCR '1DN'/'0DN' for 'IDN' and check-digit/filler noise)
+    mrz1 = next((ln for ln in lines if re.match(r"^P[<A-Z0-9]", ln) and ln.count("<") >= 6 and len(ln) >= 28), None)
+    mrz2 = next(
+        (
+            ln
+            for ln in lines
+            if len(ln) >= 28
+            and re.match(r"^[A-Z0-9<]{9}[0-9O][A-Z0-9]{3}[0-9O]{6}[0-9O][MF<][0-9O]{6}[0-9O]", ln)
+        ),
+        None,
+    )
 
     if mrz1:
+        _set_if_empty(fields, "mrz_line_1", mrz1)
         _set_if_empty(fields, "jenis_paspor", "P")
-        _set_if_empty(fields, "kode_negara", mrz1[2:5].replace("<", ""))
+        cc = mrz1[2:5].replace("<", "").replace("1", "I").replace("0", "O")
+        _set_if_empty(fields, "kode_negara", cc)
         raw_name = mrz1[5:].replace("<<", " ").replace("<", " ")
         raw_name = re.sub(r"\s+", " ", raw_name).strip()
         if raw_name:
             _set_if_empty(fields, "nama_lengkap", raw_name)
 
     if mrz2:
+        _set_if_empty(fields, "mrz_line_2", mrz2)
         pno = mrz2[0:9].replace("<", "")
-        nat = mrz2[10:13].replace("<", "")
-        dob_yy, dob_mm, dob_dd = mrz2[13:15], mrz2[15:17], mrz2[17:19]
+        nat = mrz2[10:13].replace("<", "").replace("1", "I").replace("0", "O")
+        dob_raw = mrz2[13:19].replace("O", "0")
+        dob_yy, dob_mm, dob_dd = dob_raw[0:2], dob_raw[2:4], dob_raw[4:6]
         sex = "PEREMPUAN" if mrz2[20] == "F" else ("LAKI-LAKI" if mrz2[20] == "M" else "")
-        exp_yy, exp_mm, exp_dd = mrz2[21:23], mrz2[23:25], mrz2[25:27]
+        exp_raw = mrz2[21:27].replace("O", "0")
+        exp_yy, exp_mm, exp_dd = exp_raw[0:2], exp_raw[2:4], exp_raw[4:6]
         _set_if_empty(fields, "no_paspor", pno)
+        _set_if_empty(fields, "kode_negara", nat)
         _set_if_empty(fields, "kewarganegaraan", "INDONESIA" if nat == "IDN" else nat)
         if dob_yy.isdigit() and dob_mm.isdigit() and dob_dd.isdigit():
             yr = (2000 + int(dob_yy)) if int(dob_yy) <= 26 else (1900 + int(dob_yy))
@@ -508,6 +695,94 @@ def _fill_paspor_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any
             _set_if_empty(fields, "jenis_kelamin", sex)
         if exp_yy.isdigit() and exp_mm.isdigit() and exp_dd.isdigit():
             _set_if_empty(fields, "tanggal_habis_berlaku", f"{exp_dd}-{exp_mm}-20{exp_yy}")
+
+    # 2) Visual Biodata Grid Fallback (fills Tempat Lahir, Tgl Pengeluaran, No Reg, Kantor Imigrasi, Nama, etc.)
+    if not pblocks:
+        return
+
+    # Jenis Paspor & Kode Negara & No Paspor
+    if _is_empty(fields.get("jenis_paspor")) and any(b["text"].strip().upper() == "P" and b["ry"] < 0.35 for b in pblocks):
+        fields["jenis_paspor"] = "P"
+    if _is_empty(fields.get("kode_negara")) and re.search(r"\b(?:IDN|1DN|INDONESIA)\b", full_text, re.IGNORECASE):
+        fields["kode_negara"] = "IDN"
+    if _is_empty(fields.get("no_paspor")):
+        m_pno = re.search(r"\b([A-Z]{1,2}\d{6,8})\b", full_text)
+        if m_pno:
+            fields["no_paspor"] = m_pno.group(1).upper()
+    if _is_empty(fields.get("kewarganegaraan")) and re.search(r"\bINDONESIA\b", full_text, re.IGNORECASE):
+        fields["kewarganegaraan"] = "INDONESIA"
+
+    # Nama Lengkap: block right below "NAMA LENGKAP" (even typoed "NAMALENGI") or above "KEWARGANEGARAAN"
+    if _is_empty(fields.get("nama_lengkap")):
+        ry_nl = next((b["ry"] for b in pblocks if re.search(r"NAMA\s*LENG|FULL\s*NAME", b["text"], re.IGNORECASE)), None)
+        ry_kw = next((b["ry"] for b in pblocks if re.search(r"KEWARGANEGAR|INDONESIA", b["text"], re.IGNORECASE) and b["ry"] > 0.25), None)
+        if ry_nl is not None:
+            cands = [
+                b for b in pblocks
+                if (ry_nl + 0.005) < b["ry"] < ((ry_kw - 0.005) if ry_kw else (ry_nl + 0.12))
+                and 0.20 <= b["rx"] <= 0.72
+                and not re.search(r"^(?:NAMA|FULL|KEWARGANEGAR|INDONESIA)", b["text"], re.IGNORECASE)
+            ]
+            if cands:
+                cands.sort(key=lambda x: x["ry"])
+                _set_if_empty(fields, "nama_lengkap", cands[0]["text"].strip(' "\'').upper())
+
+    # Dates on biodata grid:
+    #   Row A (middle-left): Tanggal Lahir (e.g. "20 SEP 2002") | Same row right (rx >= 0.65): Tempat Lahir ("TEKALONG")
+    #   Row B (lower-left):  Tanggal Pengeluaran ("27 JUL 2022") | Same row right (rx >= 0.65): Tanggal Habis Berlaku ("27 JUL 2027")
+    date_blocks = []
+    for b in pblocks:
+        if b["ry"] > 0.80:
+            continue
+        m_d = _PASPOR_DATE_RE.search(b["text"])
+        if m_d:
+            date_blocks.append((b["ry"], b["rx"], _format_paspor_date(m_d.group(1)), b))
+    date_blocks.sort(key=lambda x: (x[0], x[1]))
+
+    left_dates = [d for d in date_blocks if d[1] < 0.58]
+    right_dates = [d for d in date_blocks if d[1] >= 0.58]
+
+    if left_dates:
+        _set_if_empty(fields, "tanggal_lahir", left_dates[0][2])
+        ry_dob = left_dates[0][0]
+        # Tempat Lahir sits on the RIGHT side of the Tanggal Lahir row!
+        if _is_empty(fields.get("tempat_lahir")):
+            tp_cands = [
+                b for b in pblocks
+                if abs(b["ry"] - ry_dob) <= 0.045 and b["rx"] >= 0.60
+                and not _PASPOR_DATE_RE.search(b["text"])
+                and not re.search(r"TEMPAT\s*LAHIR|PLACE\s*OF\s*BIRTH", b["text"], re.IGNORECASE)
+            ]
+            if tp_cands:
+                _set_if_empty(fields, "tempat_lahir", tp_cands[0]["text"].strip(' "\'.,').upper())
+    if len(left_dates) >= 2:
+        _set_if_empty(fields, "tanggal_pengeluaran", left_dates[1][2])
+    if right_dates:
+        _set_if_empty(fields, "tanggal_habis_berlaku", right_dates[-1][2])
+
+    # No. Reg (alphanumeric 10-18 chars like 1A11KB6868AWNW on left) & Kantor Imigrasi (same row on right, e.g. SINGKAWANG)
+    ry_reg = None
+    if _is_empty(fields.get("no_reg")):
+        for b in pblocks:
+            if 0.55 <= b["ry"] <= 0.85 and b["rx"] < 0.58:
+                tok = re.sub(r"[^A-Z0-9]", "", b["text"].upper())
+                if 10 <= len(tok) <= 18 and re.search(r"[A-Z]", tok) and re.search(r"\d", tok):
+                    fields["no_reg"] = tok
+                    ry_reg = b["ry"]
+                    break
+    if ry_reg is None:
+        ry_reg = next((b["ry"] for b in pblocks if re.search(r"NO\.?\s*REG", b["text"], re.IGNORECASE)), None)
+
+    if _is_empty(fields.get("kantor_imigrasi")) and ry_reg is not None:
+        ki_cands = [
+            b for b in pblocks
+            if abs(b["ry"] - ry_reg) <= 0.045 and b["rx"] >= 0.58
+            and not re.search(r"KANTOR|ISSUING|OFFICE|KANRANANY", b["text"], re.IGNORECASE)
+            and not re.search(r"\d{4}", b["text"])
+        ]
+        if ki_cands:
+            ki_cands.sort(key=lambda x: x["ry"], reverse=True)
+            _set_if_empty(fields, "kantor_imigrasi", ki_cands[0]["text"].strip(' "\'.,').upper())
 
 
 # ---------------------------------------------------------------------------
@@ -547,3 +822,114 @@ def apply_fixed_layout_fallback(
 
     parsed_result["detected_fields_count"] = sum(1 for v in fields.values() if not _is_empty(v))
     return parsed_result
+
+
+# ---------------------------------------------------------------------------
+# Universal Cross-Class Field Sanitizer (Applies to ALL 21+ Document Classes)
+# ---------------------------------------------------------------------------
+_GENERIC_LABEL_BLEED_RE = re.compile(
+    r"^(?:NAMA(?:\s+(?:LENGKAP|WAJIB\s+PAJAK|KEPALA\s+KELUARGA|TOKO|PEMILIK|PASIEN|DOKTER|KARYAWAN|PERUSAHAAN))?|"
+    r"ALAMAT|RT\s*/\s*RW|KODE\s*P[EO]S|DESA\s*/\s*KELURA\w*|KECAMATAN|KABUPATEN\s*/\s*KOTA|SATER\s*/\s*KOTA|"
+    r"PROVIN[SC]I|TANGGAL(?:\s+(?:LAHIR|TERDAFTAR|TERBIT|FAKTUR|SURAT|RESEP|PERIKSA|DIKELUARKAN))?|"
+    r"NO\.?\s*(?:INVOICE|PO|KK|NPWP|SIM|PASPOR|BOND|AKTA|SURAT|STRUK|KWITANSI|REKENING|REGISTRASI)|"
+    r"SUBTOTAL|GRAND\s*TOTAL|TOTAL\s*BAYAR|DISKON|PPN|DPP|NOMINAL|TERBILANG|"
+    r"JENIS\s*KELAMIN|GOL\.?\s*DARAH|AGAMA|PEKERJAAN|STATUS\s*PERKAWINAN|KEWARGANEGARAAN|"
+    r"FASKES\s*TINGKAT\s*I|KELAS\s*RAWAT|JABATAN|PERIODE|GAJI\s*POKOK|TAKE\s*HOME\s*PAY|"
+    r"PENGIRIM|PENERIMA|PERIHAL|LAMPIRAN|TEMBUSAN|PIHAK\s*PERTAMA|PIHAK\s*KEDUA|"
+    r"MERK|TYPE|JENIS|MODEL|WARNA|BAHAN\s*BAKAR|ISI\s*SILINDER|NOMOR\s*(?:RANGKA|MESIN|BPKB))$",
+    re.IGNORECASE,
+)
+
+_REGION_FIELD_KEYS = {
+    "provinsi", "kabupaten_kota", "kecamatan", "kel_desa", "desa_kelurahan", "kota_tempat",
+}
+
+_COMMON_OCR_WORD_FIXES = (
+    (re.compile(r"\bJI\.\s*", re.IGNORECASE), "Jl. "),
+    (re.compile(r"\bPT,\s*", re.IGNORECASE), "PT. "),
+    (re.compile(r"\bCV,\s*", re.IGNORECASE), "CV. "),
+    (re.compile(r"\bFERTAMINA\b", re.IGNORECASE), "PERTAMINA"),
+    (re.compile(r"\bPERTAM1NA\b", re.IGNORECASE), "PERTAMINA"),
+    (re.compile(r"\b1NDOMARET\b", re.IGNORECASE), "INDOMARET"),
+    (re.compile(r"\bALF4MART\b", re.IGNORECASE), "ALFAMART"),
+    (re.compile(r"\bSEUMUR\s*H[I1L]DUP\b", re.IGNORECASE), "SEUMUR HIDUP"),
+    (re.compile(r"\bWN1\b", re.IGNORECASE), "WNI"),
+    (re.compile(r"\bBENS1N\b", re.IGNORECASE), "BENSIN"),
+    (re.compile(r"\bS0LAR\b", re.IGNORECASE), "SOLAR"),
+    (re.compile(r"\bKPP\s+PRAT4MA\b", re.IGNORECASE), "KPP PRATAMA"),
+    (re.compile(r"\bPUSKESM4S\b", re.IGNORECASE), "PUSKESMAS"),
+    (re.compile(r"\bGARANS1\b", re.IGNORECASE), "GARANSI"),
+    (re.compile(r"\bTIHUR\b", re.IGNORECASE), "TIMUR"),
+    (re.compile(r"\bSULAWES1\b", re.IGNORECASE), "SULAWESI"),
+    (re.compile(r"\bKALIMANT4N\b", re.IGNORECASE), "KALIMANTAN"),
+    (re.compile(r"\bSUMATER4\b", re.IGNORECASE), "SUMATERA"),
+    (re.compile(r"\bDK1\s+JAKARTA\b", re.IGNORECASE), "DKI JAKARTA"),
+)
+
+
+def sanitize_all_class_fields(doc_type: str, fields: Dict[str, Any]) -> Dict[str, Any]:
+    """Universal post-extraction sanitizer across ALL 21+ Indonesian document classes.
+
+    Prevents label-bleed, wrong-type swaps, and common Indonesian OCR confusions.
+    """
+    if not isinstance(fields, dict):
+        return {}
+    dtype = (doc_type or "").strip().lower()
+    cleaned: Dict[str, Any] = dict(fields)
+
+    for k, raw_v in list(cleaned.items()):
+        if raw_v is None:
+            continue
+        val = _clean_val(str(raw_v))
+        if not val:
+            cleaned[k] = None
+            continue
+
+        kl = str(k).strip().lower()
+
+        # 1. Reject raw label-bleed captured as value
+        if _GENERIC_LABEL_BLEED_RE.match(val):
+            cleaned[k] = None
+            continue
+
+        # 2. Strict type guards for structured fields
+        if kl == "rt_rw":
+            m = re.search(r"\b(\d{1,3}\s*/\s*\d{1,3})\b", val)
+            cleaned[k] = m.group(1).replace(" ", "") if m else None
+            continue
+        if kl == "kode_pos":
+            m = re.search(r"(?<!\d)([1-9]\d{4})(?!\d)", val)
+            cleaned[k] = m.group(1) if m else None
+            continue
+        if kl in ("mata_uang", "currency"):
+            up = val.upper()
+            if up in ("1DR", "RP", "RP.", "RUPIAH"):
+                cleaned[k] = "IDR"
+            elif up == "U5D":
+                cleaned[k] = "USD"
+            continue
+        if kl in _REGION_FIELD_KEYS:
+            if re.fullmatch(r"\d{1,5}", val):
+                cleaned[k] = None
+                continue
+            val = _clean_kk_region_val(val)
+            if kl == "provinsi":
+                prov = _match_province_38(val)
+                if prov:
+                    val = prov
+        if kl == "no_npwp":
+            m = re.search(r"(?<!\d)(\d{2}\.\d{3}\.\d{3}\.\d-\d{3}\.\d{3})(?!\d)", val)
+            if m:
+                val = m.group(1)
+        if kl == "nomor_kartu" and dtype == "kartu_indonesia_sehat":
+            m = re.search(r"(?<!\d)(\d{13})(?!\d)", re.sub(r"\s+", "", val))
+            if m:
+                val = m.group(1)
+
+        # 3. Safe common Indonesian OCR word normalizations
+        for pat, repl in _COMMON_OCR_WORD_FIXES:
+            val = pat.sub(repl, val)
+        cleaned[k] = re.sub(r"\s+", " ", val).strip()
+
+    return cleaned
+

@@ -245,7 +245,7 @@
       if (data.auth_required) {
         const token = getToken();
         if (!token) {
-          loginOverlay.classList.remove("hidden");
+          window.location.replace("/login?next=/user");
           return;
         }
         const meRes = await apiFetch("/api/auth/me");
@@ -304,8 +304,7 @@
       await apiFetch("/api/auth/logout", { method: "POST" });
     } catch {}
     localStorage.removeItem(TOKEN_KEY);
-    logoutBtn.classList.add("hidden");
-    loginOverlay.classList.remove("hidden");
+    window.location.replace("/login?logged_out=1");
   });
 
   // Top Navigation (User Portal is single-workspace; Admin CMS lives at /admin)
@@ -2153,6 +2152,61 @@
         }
       };
 
+      const PURE_TEXT_FIELDS = new Set([
+        "nama", "nama_wajib_pajak", "nama_lengkap", "nama_kepala_keluarga",
+        "nama_karyawan", "nama_pasien", "nama_pemilik", "nama_dokter",
+        "nama_notaris_pejabat", "nama_penandatangan", "tempat_lahir",
+        "provinsi", "kabupaten_kota", "kecamatan", "kel_desa", "desa_kelurahan",
+        "kota_tempat", "agama", "pekerjaan", "status_perkawinan",
+        "kewarganegaraan", "jenis_kelamin", "golongan_darah",
+        "bahan_bakar", "warna", "warna_tnkb", "jabatan", "kasir",
+      ]);
+      const PURE_DIGIT_FIELDS = new Set([
+        "nik", "no_kk", "nik_npwp16", "nomor_kartu", "kode_pos",
+        "tahun_pembuatan", "tahun_registrasi",
+      ]);
+      const NUMERIC_CURRENCY_FIELDS = new Set([
+        "no_npwp", "rt_rw", "subtotal", "grand_total", "total_bayar",
+        "dpp", "ppn", "tax_amount", "nominal", "gaji_pokok", "take_home_pay",
+        "total_pendapatan", "total_potongan", "pph_21", "diskon", "kembalian",
+        "saldo_awal", "saldo_akhir", "total_kredit", "total_debet", "nilai_jaminan",
+      ]);
+      const FREE_TEXT_SKIP = new Set(["email", "url", "website", "ringkasan_isi", "uraian_ringkas", "daftar_obat", "ruang_lingkup"]);
+
+      const detectFieldAnomalyClient = (fieldKey, rawVal) => {
+        const val = String(rawVal || "").trim();
+        if (!val || val === "-") return "";
+        const fk = String(fieldKey || "").trim().toLowerCase();
+        const reasons = [];
+        if (PURE_DIGIT_FIELDS.has(fk)) {
+          const bad = [...new Set(val.match(/[^\d\s\-.]/g) || [])];
+          if (bad.length) reasons.push(`karakter non-angka "${bad.slice(0, 4).join("")}"`);
+        } else if (NUMERIC_CURRENCY_FIELDS.has(fk)) {
+          const stripped = val.replace(/\b(?:Rp\.?|IDR|USD|SGD|EUR|MYR)\b/gi, "").trim();
+          const bad = [...new Set(stripped.match(/[^\d\s.,/\-]/g) || [])];
+          if (bad.length) reasons.push(`karakter tidak wajar "${bad.slice(0, 4).join("")}" pada angka`);
+        } else if (PURE_TEXT_FIELDS.has(fk)) {
+          const sym = [...new Set(val.match(/[!?@#$%^*_=+~|{}\[\]<>;\\]/g) || [])];
+          if (sym.length) {
+            const hint = sym.includes("!") ? ' (kemungkinan "I"/"L")' : "";
+            reasons.push(`simbol "${sym.slice(0, 4).join("")}" tidak wajar${hint}`);
+          }
+          const digWords = val.match(/\b[A-Za-z]*\d+[A-Za-z]*\b/g) || [];
+          if (digWords.length && fk !== "golongan_darah") {
+            reasons.push(`angka di dalam teks ("${digWords[0]}")`);
+          }
+        } else if (!FREE_TEXT_SKIP.has(fk)) {
+          const sym = [...new Set(val.match(/[!?|~^{}\[\]<>©®™§€£¥]/g) || [])];
+          if (sym.length) {
+            const hint = sym.includes("!") ? ' (kemungkinan "I"/"L")' : "";
+            reasons.push(`karakter anomali "${sym.slice(0, 4).join("")}"${hint}`);
+          }
+          const emb = (val.match(/\b(?:[A-Za-z]{2,}[01458][A-Za-z]+|[A-Za-z]+[01458][A-Za-z]{2,}|[01458][A-Za-z]{3,})\b/g) || []).filter((w) => w.length >= 4);
+          if (emb.length) reasons.push(`kemungkinan salah baca angka/huruf pada "${emb[0]}"`);
+        }
+        return reasons.length ? `⚠️ Anomali karakter: ${reasons.join("; ")} — harap periksa!` : "";
+      };
+
       const appendFieldRow = (k, v, isCustom = false) => {
         const tr = document.createElement("tr");
         const tdKey = document.createElement("td");
@@ -2193,8 +2247,37 @@
         inp.className = "field-input";
         inp.dataset.field = k;
         inp.value = v || "";
+        const anomBox = document.createElement("div");
+        anomBox.style.cssText = "display:none;margin-top:4px;padding:4px 8px;border-radius:7px;background:#fffbeb;border:1px solid #fcd34d;color:#b45309;font-size:11.5px;font-weight:600;";
+
+        const updateAnomalyUI = (currVal, initialBackendMsg = "") => {
+          const msg = detectFieldAnomalyClient(k, currVal) || initialBackendMsg;
+          const dotEl = tdKey.querySelector("span");
+          if (msg) {
+            anomBox.textContent = msg;
+            anomBox.style.display = "block";
+            inp.style.borderColor = "#f59e0b";
+            inp.style.background = "#fffbeb";
+            if (dotEl) {
+              dotEl.style.background = "#d97706";
+              dotEl.title = msg;
+            }
+          } else {
+            anomBox.style.display = "none";
+            inp.style.borderColor = "";
+            inp.style.background = "";
+            if (dotEl) {
+              dotEl.style.background = dotColor;
+              dotEl.title = dotTitle;
+            }
+          }
+        };
+        const backendAnom = (s.field_anomalies && s.field_anomalies[k]) ? `⚠️ ${s.field_anomalies[k]}` : "";
+        updateAnomalyUI(inp.value, backendAnom);
+
         inp.addEventListener("input", () => {
           s.fields[k] = inp.value;
+          updateAnomalyUI(inp.value, "");
         });
         // Feature 4: Interactive Highlight-Sync on focus/click (and clicking field label)!
         const triggerHighlightSync = () => {
@@ -2241,6 +2324,7 @@
           wrap.appendChild(delBtn);
         }
         tdVal.appendChild(wrap);
+        tdVal.appendChild(anomBox);
         tr.appendChild(tdKey);
         tr.appendChild(tdVal);
         if (winners) {

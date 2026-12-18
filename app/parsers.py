@@ -409,12 +409,43 @@ def parse_table(blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+_NPWP_WATERMARK_RE = re.compile(
+    r"(?:D[I1]?R[AEI1O][CKN]?T[O0]R[A4][TY]|O?REKTOR[A4][TY]|JENDER[A4]L|PAJ[A4][KX]|PAMUK|PAJAXDREK|KEMENTERIAN\s+KEUANGAN|REPUBLIK\s+INDONESIA)",
+    re.IGNORECASE,
+)
+
+
+def is_npwp_watermark_noise(text: str) -> bool:
+    """Detect repeating silver/gold micro-print background watermarks on Indonesian NPWP cards."""
+    s = str(text or "").strip()
+    if not s:
+        return True
+    # Header / repeating DJP background watermark lines
+    hits = _NPWP_WATERMARK_RE.findall(s)
+    if len(hits) >= 2:
+        return True
+    if len(hits) == 1:
+        # Remove the matched watermark token and check if anything meaningful remains (e.g. not KPP PRATAMA)
+        if re.search(r"\bKPP\b", s, re.IGNORECASE):
+            return False
+        rem = _NPWP_WATERMARK_RE.sub("", s)
+        rem = re.sub(r"[^A-Za-z0-9]", "", rem)
+        if len(rem) <= 6:
+            return True
+    # Tiny broken micro-print fragments like "PA       RAT", "AT ... JEM"
+    compact = re.sub(r"\s+", " ", s)
+    if re.fullmatch(r"(?:PA|AT|A|JEM|RAT|JEN|DI|REK|TOR|PAJ)[\sA-Z]{0,12}", compact, re.IGNORECASE) and len(re.sub(r"\s+", "", compact)) <= 7:
+        return True
+    return False
+
+
 def parse_npwp(blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
-    lines = [line["text"] for line in _normalize_lines(blocks)]
+    raw_lines = [line["text"] for line in _normalize_lines(blocks)]
+    lines = [ln for ln in raw_lines if not is_npwp_watermark_noise(ln)]
     full_text = "\n".join(lines)
 
     no_npwp = None
-    m_npwp = re.search(r"\b(\d{2}\.\d{3}\.\d{3}\.\d-\d{3}\.\d{3})\b", full_text)
+    m_npwp = re.search(r"(?<!\d)(\d{2}\.\d{3}\.\d{3}\.\d-\d{3}\.\d{3})(?!\d)", full_text)
     if m_npwp:
         no_npwp = m_npwp.group(1)
 
@@ -427,20 +458,36 @@ def parse_npwp(blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
         if m_nik_grp:
             nik_npwp16 = re.sub(r"\s+", "", m_nik_grp.group(1))
 
+    _addr_cue_re = re.compile(
+        r"\b(?:JL\.?|JLN\.?|JALAN|KP\.?|KAMPUNG|KEL\.?|KEC\.?|KOMP|PERUM|DSN\.?|DUSUN|GG\.?|GANG|RT[\.\-\s]|RW[\.\-\s]|NO\.\s*\d|BLOK|KAB\.?|KOTA|JAKARTA|BANDUNG|SURABAYA|SEMARANG|MEDAN|BEKASI|DEPOK|TANGERANG|BOGOR)\b",
+        re.IGNORECASE,
+    )
+
     nama = None
     m_nama = re.search(r"(?:^|\n)\s*NAMA(?:\s*WAJIB\s*PAJAK)?\s*[:\-]\s*([^\n]+)", full_text, re.IGNORECASE)
     if m_nama:
-        nama = m_nama.group(1).strip(" :-")
+        cand_n = m_nama.group(1).strip(" :-")
+        if not is_npwp_watermark_noise(cand_n):
+            nama = cand_n
     elif m_npwp:
-        # Fallback: first clean line right after NPWP number (strip any typo label before ':')
+        # Fallback: first clean non-watermark, non-NIK, non-address line right after NPWP number
         for idx, ln in enumerate(lines):
-            if no_npwp and no_npwp in ln and idx + 1 < len(lines):
-                cand = lines[idx + 1].strip()
-                if cand and not re.search(r"\b(ALAMAT|KPP|TERDAFTAR|NIK|NPWP)\b", cand, re.IGNORECASE):
+            if no_npwp and no_npwp in ln:
+                for nxt in lines[idx + 1 : idx + 4]:
+                    cand = nxt.strip()
+                    if not cand or is_npwp_watermark_noise(cand):
+                        continue
+                    if re.search(r"\b(ALAMAT|KPP|TERDAFTAR|NIK|NPWP)\b", cand, re.IGNORECASE) or re.search(r"\d{15,16}", cand):
+                        break
+                    if _addr_cue_re.search(cand):
+                        break
                     if ":" in cand:
                         cand = cand.split(":", 1)[1].strip()
-                    nama = re.sub(r"^NAMA\s*[:\-]?\s*", "", cand, flags=re.IGNORECASE).strip()
-                    break
+                    cand = re.sub(r"^NAMA\s*[:\-]?\s*", "", cand, flags=re.IGNORECASE).strip()
+                    if cand and len(cand) >= 3 and not is_npwp_watermark_noise(cand):
+                        nama = cand
+                        break
+                break
 
     alamat = None
     m_alm = re.search(r"(?:^|\n)\s*ALAMAT\s*[:\-]\s*([^\n]+(?:\n(?!(?:KPP|TERDAFTAR|NPWP|NIK)\b)[^\n]+)?)", full_text, re.IGNORECASE)
@@ -449,18 +496,32 @@ def parse_npwp(blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
     else:
         addr_lines = []
         capturing_addr = False
+        passed_nik_or_name = False
         for ln in lines:
-            clean_ln = ln.split(":", 1)[1].strip() if ":" in ln else ln.strip()
+            if is_npwp_watermark_noise(ln):
+                continue
+            if no_npwp and no_npwp in ln:
+                continue
+            if re.search(r"\bNIK\b|\d{16}", ln, re.IGNORECASE):
+                passed_nik_or_name = True
+                continue
+            if nama and ln.strip().upper() == nama.strip().upper():
+                passed_nik_or_name = True
+                continue
+            clean_ln = ln.split(":", 1)[1].strip() if re.match(r"^ALAMAT\s*:", ln, re.IGNORECASE) else ln.strip()
+            if (
+                re.search(r"\b(?:KPP|TERDAFTAR|TANGGA[LI]|NPWP)\b", ln, re.IGNORECASE)
+                or re.fullmatch(r"\d{1,2}[\-/]\d{1,2}[\-/](?:19|20)\d{2}", clean_ln)
+            ):
+                if capturing_addr:
+                    break
+                continue
             if not capturing_addr:
-                if re.search(r"\b(?:JL\.?|JALAN|KOMP|PERUM|DSN\.?|DUSUN|GG\.?|GANG)\b", ln, re.IGNORECASE):
+                if _addr_cue_re.search(ln) or (passed_nik_or_name and len(clean_ln) >= 5):
                     capturing_addr = True
                     addr_lines.append(clean_ln)
             else:
-                if (
-                    re.search(r"\b(?:KPP|TERDAFTAR|TANGGA[LI]|NPWP|NIK)\b", ln, re.IGNORECASE)
-                    or re.fullmatch(r"\d{1,2}[\-/]\d{1,2}[\-/](?:19|20)\d{2}", clean_ln)
-                    or len(addr_lines) >= 3
-                ):
+                if len(addr_lines) >= 4:
                     break
                 if clean_ln:
                     addr_lines.append(clean_ln)

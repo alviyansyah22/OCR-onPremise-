@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Masuk — OCR On-Premise Enterprise IDP</title>
+  <style>
+    :root {
+      --navy: #0f172a;
+      --navy-2: #1e293b;
+      --primary: #4f46e5;
+      --primary-hover: #4338ca;
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+      --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+    .auth-shell {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 1.12fr 1fr;
+    }
+    @media (max-width: 920px) {
+      .auth-shell { grid-template-columns: 1fr; }
+      .hero-pane { display: none; }
+    }
+
+    /* Left Enterprise Hero Pane */
+    .hero-pane {
+      background: linear-gradient(145deg, #0f172a 0%, #172554 55%, #1e1b4b 100%);
+      color: #f8fafc;
+      padding: 48px 54px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero-pane::after {
+      content: "";
+      position: absolute;
+      width: 480px;
+      height: 480px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(99, 102, 241, 0.24) 0%, rgba(15, 23, 42, 0) 70%);
+      right: -140px;
+      bottom: -140px;
+      pointer-events: none;
+    }
+    .hero-brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .logo-box {
+      width: 46px;
+      height: 46px;
+      border-radius: 13px;
+      background: linear-gradient(135deg, #4f46e5, #0ea5e9);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      box-shadow: 0 10px 24px rgba(79, 70, 229, 0.35);
+      flex-shrink: 0;
+    }
+    .brand-title { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand-pill {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.25);
+      border: 1px solid rgba(165, 180, 252, 0.4);
+      color: #c7d2fe;
+      font-size: 11px;
+      font-weight: 700;
+      vertical-align: middle;
+    }
+    .brand-sub { font-size: 12.5px; color: #94a3b8; margin-top: 2px; }
+
+    .hero-main { max-width: 520px; position: relative; z-index: 1; }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      color: #6ee7b7;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 18px;
+    }
+    .hero-main h1 {
+      margin: 0 0 14px;
+      font-size: 32px;
+      line-height: 1.22;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+    }
+    .hero-main p {
+      margin: 0 0 28px;
+      font-size: 14.5px;
+      line-height: 1.6;
+      color: #cbd5e1;
+    }
+    .feature-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .feat-card {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      border-radius: 12px;
+      padding: 13px 15px;
+    }
+    .feat-card strong { display: block; font-size: 13px; color: #ffffff; margin-bottom: 4px; }
+    .feat-card span { font-size: 12px; color: #94a3b8; line-height: 1.45; display: block; }
+
+    .hero-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 12px;
+      color: #94a3b8;
+      position: relative;
+      z-index: 1;
+    }
+    .health-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      color: #e2e8f0;
+      font-weight: 600;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; }
+    .dot.ok { background: #10b981; box-shadow: 0 0 8px #10b981; }
+    .dot.err { background: #ef4444; }
+
+    /* Right Form Pane */
+    .form-pane {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 24px;
+      background: var(--bg);
+    }
+    .login-card {
+      width: 100%;
+      max-width: 430px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 36px 34px 32px;
+      box-shadow: 0 22px 48px -14px rgba(15, 23, 42, 0.14);
+      position: relative;
+      overflow: hidden;
+    }
+    .login-card::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 4px;
+      background: linear-gradient(90deg, #4f46e5 0%, #2563eb 55%, #0ea5e9 100%);
+    }
+    .card-head { margin-bottom: 24px; }
+    .card-head h2 { margin: 0 0 6px; font-size: 22px; font-weight: 800; color: var(--text); letter-spacing: -0.02em; }
+    .card-head p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+    .dest-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #f1f5f9;
+      padding: 4px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+    }
+    .dest-btn {
+      border: none;
+      background: transparent;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      color: #475569;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .dest-btn.active {
+      background: #ffffff;
+      color: var(--primary);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    }
+
+    .field { margin-bottom: 16px; }
+    .field label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 6px;
+    }
+    .input-wrap { position: relative; }
+    .input {
+      width: 100%;
+      height: 42px;
+      padding: 0 13px;
+      border: 1.5px solid var(--border-strong);
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 14px;
+      color: var(--text);
+      background: #fff;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+    }
+    .pass-toggle {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: transparent;
+      color: #64748b;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 4px 6px;
+      font-family: inherit;
+    }
+    .pass-toggle:hover { color: var(--primary); }
+
+    .alert-err {
+      display: none;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #b91c1c;
+      padding: 10px 12px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    .btn-submit {
+      width: 100%;
+      height: 44px;
+      border: none;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #fff;
+      font-family: inherit;
+      font-size: 14.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+    }
+    .btn-submit:hover { background: var(--primary-hover); }
+    .btn-submit:disabled { opacity: 0.65; cursor: not-allowed; }
+
+    .card-foot {
+      margin-top: 20px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .card-foot a {
+      color: var(--primary);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .card-foot a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="auth-shell">
+    <!-- Left Branding & Capabilities -->
+    <section class="hero-pane">
+      <div class="hero-brand">
+        <div class="logo-box" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/>
+            <path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+            <rect x="7" y="7" width="10" height="10" rx="2"/><path d="M9 12h6"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">OCR On-Premise <span class="brand-pill">ENTERPRISE IDP</span></div>
+          <div class="brand-sub">Intelligent Document Processing • 100% Lokal &amp; Terenkripsi</div>
+        </div>
+      </div>
+
+      <div class="hero-main">
+        <div class="hero-badge">● 100% On-Premise • Tanpa Cloud Wajib</div>
+        <h1>Ekstraksi Dokumen Indonesia Otomatis, Cepat &amp; Aman</h1>
+        <p>Ubah KTP, NPWP, KK, Invoice, Faktur Pajak, STNK, BPJS, Struk, hingga Kontrak menjadi data terstruktur siap integrasi ke ERP dan Database Anda.</p>
+
+        <div class="feature-grid">
+          <div class="feat-card">
+            <strong>Multi-Engine OCR Cerdas</strong>
+            <span>PaddleOCR ONNX, Tesseract 5, Hybrid CPU &amp; opsional Gemini Vision AI.</span>
+          </div>
+          <div class="feat-card">
+            <strong>21+ Class Dokumen RI</strong>
+            <span>Fixed-Structure Slot Engine, Smart Anchor, Kamus 38 Provinsi &amp; Self-Learning.</span>
+          </div>
+          <div class="feat-card">
+            <strong>Workflow &amp; Auto-Export</strong>
+            <span>Approval multi-tahap, kirim otomatis ke SQL DB, REST API ERP, atau Folder NAS.</span>
+          </div>
+          <div class="feat-card">
+            <strong>Keamanan &amp; Audit ISO</strong>
+            <span>Enkripsi AES-256, Masking PII (UU PDP), RBAC per departemen &amp; Audit Log.</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-foot">
+        <div class="health-pill">
+          <span id="healthDot" class="dot"></span>
+          <span id="healthText">Memeriksa koneksi server...</span>
+        </div>
+        <span>3-Tier Microservices Ready</span>
+      </div>
+    </section>
+
+    <!-- Right Login Form -->
+    <main class="form-pane">
+      <div class="login-card">
+        <div class="card-head">
+          <h2>Selamat Datang</h2>
+          <p>Silakan masuk menggunakan akun Anda untuk memulai.</p>
+        </div>
+
+        <div class="dest-switch" role="tablist" aria-label="Pilih Portal Tujuan">
+          <button type="button" class="dest-btn active" data-dest="/user">📄 Portal User</button>
+          <button type="button" class="dest-btn" data-dest="/admin">⚙️ Admin CMS</button>
+        </div>
+
+        <form id="loginForm" autocomplete="on">
+          <div class="field">
+            <label for="usernameInput">Username</label>
+            <input class="input" id="usernameInput" name="username" type="text" placeholder="Masukkan username (mis. admin)" required autocomplete="username" autofocus />
+          </div>
+
+          <div class="field">
+            <label for="passwordInput">Password</label>
+            <div class="input-wrap">
+              <input class="input" id="passwordInput" name="password" type="password" placeholder="Masukkan password Anda" required autocomplete="current-password" style="padding-right:86px;" />
+              <button type="button" id="togglePassBtn" class="pass-toggle">Tampilkan</button>
+            </div>
+          </div>
+
+          <div id="loginError" class="alert-err"></div>
+
+          <button type="submit" id="submitBtn" class="btn-submit">Masuk ke Sistem →</button>
+        </form>
+
+        <div class="card-foot">
+          <span>Hubungi Admin jika lupa akun</span>
+          <a href="/docs" target="_blank">API Docs →</a>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const TOKEN_KEY = "ocr_onprem_token";
+      const params = new URLSearchParams(window.location.search);
+      const nextParam = params.get("next");
+      const loggedOut = params.get("logged_out") === "1";
+
+      let targetDest = (nextParam && nextParam.startsWith("/")) ? nextParam : "/user";
+      const destBtns = document.querySelectorAll(".dest-btn");
+      const setDestUI = (dest) => {
+        targetDest = dest;
+        destBtns.forEach((b) => b.classList.toggle("active", b.dataset.dest === dest));
+      };
+      setDestUI(targetDest.startsWith("/admin") ? "/admin" : "/user");
+      destBtns.forEach((b) => b.addEventListener("click", () => setDestUI(b.dataset.dest)));
+
+      // Toggle password visibility
+      const passInp = document.getElementById("passwordInput");
+      const toggleBtn = document.getElementById("togglePassBtn");
+      toggleBtn.addEventListener("click", () => {
+        const show = passInp.type === "password";
+        passInp.type = show ? "text" : "password";
+        toggleBtn.textContent = show ? "Sembunyikan" : "Tampilkan";
+      });
+
+      // Live server health & existing session check
+      async function bootstrap() {
+        const dot = document.getElementById("healthDot");
+        const txt = document.getElementById("healthText");
+        try {
+          const r = await fetch("/api/health");
+          if (r.ok) {
+            const h = await r.json();
+            dot.classList.add("ok");
+            const dbTxt = h.database && h.database.connected ? `DB: ${h.database.info}` : "DB Terputus";
+            txt.textContent = `Server Aktif • ${dbTxt}`;
+            if (!h.auth_required) {
+              window.location.replace(targetDest);
+              return;
+            }
+          } else {
+            dot.classList.add("err");
+            txt.textContent = "Server merespons error";
+          }
+        } catch {
+          dot.classList.add("err");
+          txt.textContent = "Server belum menyala";
+          return;
+        }
+
+        // If user already has a valid session and didn't explicitly log out, go straight in
+        const tok = localStorage.getItem(TOKEN_KEY);
+        if (tok && !loggedOut && window.location.pathname === "/") {
+          try {
+            const meRes = await fetch("/api/auth/me", { headers: { Authorization: `Bearer ${tok}` } });
+            if (meRes.ok) {
+              const me = await meRes.json();
+              const dest = targetDest === "/admin" && me.role !== "admin" ? "/user" : targetDest;
+              window.location.replace(dest);
+            }
+          } catch {}
+        }
+      }
+      bootstrap();
+
+      // Login form submission
+      const form = document.getElementById("loginForm");
+      const errBox = document.getElementById("loginError");
+      const submitBtn = document.getElementById("submitBtn");
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        errBox.style.display = "none";
+        submitBtn.disabled = true;
+        submitBtn.textContent = "⏳ Memverifikasi akun...";
+        try {
+          const res = await fetch("/api/auth/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              username: document.getElementById("usernameInput").value.trim(),
+              password: passInp.value,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.detail || "Username atau password salah.");
+          localStorage.setItem(TOKEN_KEY, data.access_token);
+          const role = (data.user && data.user.role) || "user";
+          const finalDest = (targetDest.startsWith("/admin") && role !== "admin") ? "/user" : targetDest;
+          window.location.replace(finalDest);
+        } catch (err) {
+          errBox.textContent = err.message || "Gagal masuk ke sistem.";
+          errBox.style.display = "block";
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Masuk ke Sistem →";
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

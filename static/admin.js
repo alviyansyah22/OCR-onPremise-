@@ -106,7 +106,7 @@
 
       if (h.auth_required) {
         if (!getToken()) {
-          loginOverlay.classList.remove("hidden");
+          window.location.replace("/login?next=/admin");
           return;
         }
         const meRes = await apiFetch("/api/auth/me");
@@ -198,8 +198,7 @@
   async function doLogout() {
     try { await apiFetch("/api/auth/logout", { method: "POST" }); } catch {}
     localStorage.removeItem(TOKEN_KEY);
-    forbiddenOverlay.classList.add("hidden");
-    loginOverlay.classList.remove("hidden");
+    window.location.replace("/login?logged_out=1");
   }
   document.getElementById("adminLogoutBtn").addEventListener("click", doLogout);
   document.getElementById("forbiddenLogoutBtn").addEventListener("click", doLogout);

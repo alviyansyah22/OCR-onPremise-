@@ -1083,6 +1083,11 @@ def _process_single_file_bytes(
 
 
 @app.get("/", include_in_schema=False)
+@app.get("/login", include_in_schema=False)
+def serve_login_page() -> FileResponse:
+    return FileResponse(str(STATIC_DIR / "login.html"))
+
+
 @app.get("/user", include_in_schema=False)
 @app.get("/user/{subpath:path}", include_in_schema=False)
 def serve_user_portal(subpath: str = "") -> FileResponse:

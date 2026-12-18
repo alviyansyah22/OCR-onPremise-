@@ -828,12 +828,20 @@ def apply_auto_learned_template_merge(
         ry2 = float(item.get("y2", 1.0)) * h
 
         # Step 1: Ultra-fast (<1ms) lookup of existing OCR blocks inside the learned ROI
+        from app.parsers import is_npwp_watermark_noise
+
+        tpl_doc_type = str((template or {}).get("doc_type") or updated_struct.get("document_type") or "").strip().lower()
         inside: List[Tuple[float, float, str]] = []
         for b in blocks or []:
             bounds = _box_bounds(b.get("box"))
             txt = str(b.get("text") or "").strip()
             if not bounds or not txt:
                 continue
+            if tpl_doc_type == "npwp":
+                if is_npwp_watermark_noise(txt):
+                    continue
+                if fname in ("alamat", "nama_wajib_pajak") and re.search(r"\b(?:NIK|NPWP)\b|\d{16}|\d{2}\.\d{3}\.\d{3}", txt, re.IGNORECASE):
+                    continue
             bx1, by1, bx2, by2 = bounds
             cx = (bx1 + bx2) / 2.0
             cy = (by1 + by2) / 2.0

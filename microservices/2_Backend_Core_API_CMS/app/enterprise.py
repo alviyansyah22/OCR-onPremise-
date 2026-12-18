@@ -270,6 +270,96 @@ def learn_classification_from_reclassify(
     }
 
 
+_PURE_TEXT_FIELD_KEYS = {
+    "nama", "nama_wajib_pajak", "nama_lengkap", "nama_kepala_keluarga",
+    "nama_karyawan", "nama_pasien", "nama_pemilik", "nama_dokter",
+    "nama_notaris_pejabat", "nama_penandatangan", "tempat_lahir",
+    "provinsi", "kabupaten_kota", "kecamatan", "kel_desa", "desa_kelurahan",
+    "kota_tempat", "agama", "pekerjaan", "status_perkawinan",
+    "kewarganegaraan", "jenis_kelamin", "golongan_darah",
+    "bahan_bakar", "warna", "warna_tnkb", "jabatan", "kasir",
+}
+_PURE_DIGIT_ID_KEYS = {
+    "nik", "no_kk", "nik_npwp16", "nomor_kartu", "kode_pos",
+    "tahun_pembuatan", "tahun_registrasi",
+}
+_NUMERIC_CURRENCY_KEYS = {
+    "no_npwp", "rt_rw", "subtotal", "grand_total", "total_bayar",
+    "dpp", "ppn", "tax_amount", "nominal", "gaji_pokok", "take_home_pay",
+    "total_pendapatan", "total_potongan", "pph_21", "diskon", "kembalian",
+    "saldo_awal", "saldo_akhir", "total_kredit", "total_debet", "nilai_jaminan",
+}
+_OCR_GARBAGE_CHARS_RE = re.compile(r"[!?|~^{}\[\]<>©®™§€£¥]")
+_NAME_BAD_SYMBOL_RE = re.compile(r"[!?@#$%^*_=+~|{}\[\]<>;\\]")
+_EMBEDDED_DIGIT_WORD_RE = re.compile(r"\b(?:[A-Za-z]{2,}[01458][A-Za-z]+|[A-Za-z]+[01458][A-Za-z]{2,}|[01458][A-Za-z]{3,})\b")
+
+
+def detect_field_character_anomalies(
+    fields: Dict[str, Any],
+    schema: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, str]:
+    """Detect suspicious OCR character anomalies across ALL fields (e.g. 'HENDR!', 'BUD1', 'WN1', '3204O9...').
+
+    Returns a dict mapping field_name -> concise Indonesian warning message.
+    """
+    anomalies: Dict[str, str] = {}
+    schema_types: Dict[str, str] = {}
+    for item in (schema or []):
+        if isinstance(item, dict) and item.get("name"):
+            schema_types[str(item["name"]).strip().lower()] = str(item.get("type") or item.get("field_type") or "").strip().lower()
+
+    for raw_k, raw_v in (fields or {}).items():
+        if raw_v is None:
+            continue
+        val = str(raw_v).strip()
+        if not val or val == "-":
+            continue
+        k = str(raw_k).strip().lower()
+        ftype = schema_types.get(k, "")
+        reasons: List[str] = []
+
+        # 1. Pure digit ID fields (NIK, No KK, Kode Pos, Tahun)
+        if k in _PURE_DIGIT_ID_KEYS:
+            bad = sorted(set(re.findall(r"[^\d\s\-\.]", val)))
+            if bad:
+                reasons.append(f'mengandung karakter non-angka "{"".join(bad[:4])}"')
+
+        # 2. Numeric / Currency / NPWP / RT-RW fields
+        elif k in _NUMERIC_CURRENCY_KEYS or ftype in ("currency", "number"):
+            stripped = re.sub(r"\b(?:Rp\.?|IDR|USD|SGD|EUR|MYR)\b", "", val, flags=re.IGNORECASE).strip()
+            bad = sorted(set(re.findall(r"[^\d\s\.,/\-]", stripped)))
+            if bad:
+                reasons.append(f'mengandung karakter tidak wajar "{"".join(bad[:4])}" pada angka/nominal')
+
+        # 3. Pure person / location / identity text fields (e.g. HENDR!, BUD1, J4KARTA)
+        elif k in _PURE_TEXT_FIELD_KEYS:
+            sym = sorted(set(_NAME_BAD_SYMBOL_RE.findall(val)))
+            if sym:
+                hint = ' (kemungkinan "I"/"L")' if "!" in sym else ""
+                reasons.append(f'karakter simbol "{"".join(sym[:4])}" tidak wajar{hint}')
+            dig_words = re.findall(r"\b[A-Za-z]*\d+[A-Za-z]*\b", val)
+            if dig_words and k not in ("golongan_darah",):
+                reasons.append(f'mengandung angka di dalam teks ("{dig_words[0]}")')
+
+        # 4. All other general fields (address, company, KPP, invoice, etc.)
+        else:
+            if k not in ("email", "url", "website", "ringkasan_isi", "uraian_ringkas", "daftar_obat", "ruang_lingkup"):
+                sym = sorted(set(_OCR_GARBAGE_CHARS_RE.findall(val)))
+                if sym:
+                    hint = ' (kemungkinan "I"/"L")' if "!" in sym else ""
+                    reasons.append(f'karakter anomali "{"".join(sym[:4])}"{hint}')
+                emb = _EMBEDDED_DIGIT_WORD_RE.findall(val)
+                # Exclude legitimate codes containing hyphens/slashes or short tokens
+                emb = [w for w in emb if len(w) >= 4]
+                if emb:
+                    reasons.append(f'kemungkinan salah baca angka/huruf pada "{emb[0]}"')
+
+        if reasons:
+            anomalies[raw_k] = f'Anomali karakter: {"; ".join(reasons)} — harap periksa!'
+
+    return anomalies
+
+
 def apply_class_schema_and_validate(
     doc_type: str,
     structured: Dict[str, Any],
@@ -358,6 +448,11 @@ def apply_class_schema_and_validate(
                         field_sources[k] = f"local_llm ({llm_meta.get('model', 'local')})"
                 updated["local_llm_fallback"] = llm_meta
 
+        # Universal Cross-Class Field Sanitizer (anti-label bleed & Indonesian OCR normalizations across ALL 21+ classes)
+        from app.fixed_layout_engine import sanitize_all_class_fields
+
+        fields = sanitize_all_class_fields(cls["code"], fields)
+
         # Validate required fields & regex rules after Stage 1/2/3 extraction
         for field_def in schema:
             fname = str(field_def.get("name", "")).strip()
@@ -375,6 +470,15 @@ def apply_class_schema_and_validate(
                         issues.append(f"Format tidak sesuai pada '{label}': '{val_str}'")
                 except re.error:
                     pass
+
+        # Universal Character Anomaly Detection across ALL fields (e.g. 'HENDR!', 'BUD1', '3204O9...')
+        label_map = {str(f.get("name", "")): (f.get("label") or f.get("name")) for f in schema if isinstance(f, dict)}
+        field_anomalies = detect_field_character_anomalies(fields, schema=schema)
+        if field_anomalies:
+            updated["field_anomalies"] = field_anomalies
+            for fk, warn_msg in field_anomalies.items():
+                flbl = label_map.get(fk, fk.replace("_", " ").title())
+                issues.append(f"Periksa '{flbl}' (\"{fields.get(fk)}\"): {warn_msg}")
 
         # Invoice mathematical reconciliation check
         math_check = updated.get("math_check") or {}

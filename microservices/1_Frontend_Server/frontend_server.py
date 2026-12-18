@@ -97,6 +97,11 @@ def frontend_update_config(
 
 
 @app.get("/")
+@app.get("/login")
+def serve_login():
+    return FileResponse(str(PUBLIC_DIR / "login.html"))
+
+
 @app.get("/user")
 @app.get("/user/{subpath:path}")
 def serve_user(subpath: str = ""):
