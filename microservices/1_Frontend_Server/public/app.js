@@ -216,6 +216,20 @@
         hybridChip.disabled = true;
         hybridChipDesc.textContent = "Membutuhkan Tesseract OCR terpasang";
       }
+      const doctrChip = document.getElementById("doctrChip");
+      const doctrDesc = document.getElementById("doctrChipDesc");
+      const doctr = (data.engines || []).find((e) => e.key === "doctr");
+      if (doctrChip && doctr) {
+        doctrChip.disabled = !doctr.available;
+        if (doctrDesc) doctrDesc.textContent = doctr.available ? "Mindee ONNX CPU (lokal)" : "Belum terpasang";
+      }
+      const suryaChip = document.getElementById("suryaChip");
+      const suryaDesc = document.getElementById("suryaChipDesc");
+      const surya = (data.engines || []).find((e) => e.key === "surya");
+      if (suryaChip && surya) {
+        suryaChip.disabled = !surya.available;
+        if (suryaDesc) suryaDesc.textContent = surya.available ? "VLM Lokal (ideal GPU)" : "Belum terpasang";
+      }
       const gemChip = document.getElementById("geminiChip");
       const gemDesc = document.getElementById("geminiChipDesc");
       if (gemChip) {

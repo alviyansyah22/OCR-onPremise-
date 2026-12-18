@@ -418,13 +418,83 @@ def run_hybrid_page_ocr(
         if doc_type.lower() == "ktp":
             merged_fields = normalize_ktp_fields(merged_fields)
 
+        # Smart 3-Way DocTR (ONNX) Rescue: ONLY triggered when fields are missing, low-score, or have character anomalies!
+        doctr_used = False
+        doctr_conf = 0.0
+        doctr_rescued: List[str] = []
+        try:
+            import importlib.util
+            from app.enterprise import detect_field_character_anomalies
+
+            anomalies = detect_field_character_anomalies(merged_fields)
+            trouble_keys = [
+                k for k in all_keys
+                if not merged_fields.get(k)
+                or k in anomalies
+                or (
+                    field_meta.get(k, {}).get("score", 1.0) < 0.80
+                    and not str(field_meta.get(k, {}).get("winner_source") or "").startswith("consensus")
+                )
+            ]
+            if trouble_keys and importlib.util.find_spec("onnxtr") is not None:
+                doctr = get_ocr_engine("doctr")
+                doctr_blocks = doctr.predict(image)
+                doctr_conf = (
+                    sum(b["confidence"] for b in doctr_blocks) / len(doctr_blocks)
+                    if doctr_blocks
+                    else 0.0
+                )
+                doctr_parsed = parse_document(doc_type, doctr_blocks)
+                d_fields = doctr_parsed.get("fields") if isinstance(doctr_parsed, dict) else None
+                if isinstance(d_fields, dict):
+                    doctr_used = True
+                    d_anoms = detect_field_character_anomalies(d_fields)
+                    for k in trouble_keys:
+                        d_val = d_fields.get(k)
+                        if not d_val or k in d_anoms:
+                            continue
+                        prev_val = merged_fields.get(k)
+                        # If previous value was empty or had a character anomaly, DocTR rescues directly
+                        if not prev_val or k in anomalies:
+                            merged_fields[k] = d_val
+                            field_meta[k] = {
+                                "winner_source": "doctr_rescue",
+                                "score": round(doctr_conf, 4),
+                                "candidates_count": field_meta.get(k, {}).get("candidates_count", 0) + 1,
+                            }
+                            doctr_rescued.append(k)
+                        else:
+                            # 3-Way Majority Voting (PaddleOCR + Tesseract + DocTR)
+                            cands3: List[Dict[str, Any]] = []
+                            if p_fields.get(k):
+                                cands3.append({"source": "paddle_full", "value": p_fields[k], "confidence": round(paddle_conf, 4)})
+                            if t_fields.get(k):
+                                cands3.append({"source": "tesseract_full", "value": t_fields[k], "confidence": round(tess_conf, 4)})
+                            cands3.append({"source": "doctr_rescue", "value": d_val, "confidence": round(doctr_conf, 4)})
+                            picked3 = _pick_best_field(doc_type.lower(), k, cands3)
+                            if picked3["value"] and picked3["value"] != prev_val:
+                                merged_fields[k] = picked3["value"]
+                                field_meta[k] = {
+                                    "winner_source": picked3["source"],
+                                    "score": picked3["score"],
+                                    "candidates_count": len(picked3["candidates"]),
+                                }
+                                doctr_rescued.append(k)
+                    if doc_type.lower() == "ktp" and doctr_rescued:
+                        merged_fields = normalize_ktp_fields(merged_fields)
+        except Exception:
+            pass
+
         structured: Dict[str, Any] = {
             **paddle_parsed,
             "fields": merged_fields,
             "ensemble": {
-                "mode": "paddleocr+tesseract+per_field_crop",
+                "mode": "paddleocr+tesseract+smart_doctr_rescue" if doctr_used else "paddleocr+tesseract+per_field_crop",
                 "paddle_avg_confidence": round(paddle_conf, 4),
                 "tesseract_avg_confidence": round(tess_conf, 4),
+                "doctr_rescue_used": doctr_used,
+                "doctr_avg_confidence": round(doctr_conf, 4) if doctr_used else None,
+                "doctr_rescued_fields": doctr_rescued,
                 "field_winners": field_meta,
             },
         }

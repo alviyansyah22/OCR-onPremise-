@@ -3168,7 +3168,7 @@ def api_admin_update_settings(
         updates["pdf_render_dpi"] = payload.pdf_render_dpi
     if payload.default_ocr_engine is not None:
         eng = payload.default_ocr_engine.strip().lower()
-        if eng not in ("paddleocr", "tesseract", "hybrid"):
+        if eng not in ("paddleocr", "tesseract", "hybrid", "doctr", "surya"):
             raise HTTPException(status_code=400, detail="Engine default tidak valid.")
         updates["default_ocr_engine"] = eng
     if payload.allowed_extensions is not None:
