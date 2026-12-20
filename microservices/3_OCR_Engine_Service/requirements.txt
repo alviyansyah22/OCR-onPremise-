@@ -6,6 +6,7 @@ requests>=2.32.0
 pydantic>=2.9.0
 rapidocr>=3.0.0
 onnxruntime>=1.20.0
+onnxtr[cpu]>=0.10.0
 pytesseract>=0.3.13
 opencv-python-headless>=4.10.0
 numpy>=2.0.0

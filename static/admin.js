@@ -4501,7 +4501,23 @@
       const licAlg = document.getElementById("licAlgBadge");
       if (licAlg) licAlg.textContent = `🔐 ${lic.algorithm || "Ed25519 Asymmetric"}`;
       const enfCb = document.getElementById("licEnforceToggle");
-      if (enfCb) enfCb.checked = Boolean(lic.enforce_strict);
+      const enfWrap = document.getElementById("licEnforceWrap");
+      const isClientMode = lic.deployment_role === "client";
+      const isEnfLocked = Boolean(lic.enforcement_locked_by_env || isClientMode);
+      if (enfCb) {
+        enfCb.checked = Boolean(lic.enforce_strict);
+        enfCb.disabled = isEnfLocked;
+      }
+      if (enfWrap && isEnfLocked) {
+        enfWrap.title = "Terkunci oleh server produksi klien (OCR_DEPLOYMENT_ROLE=client / OCR_LICENSE_ENFORCE=true)";
+        enfWrap.style.opacity = "0.85";
+        enfWrap.style.background = "#f0fdf4";
+        enfWrap.style.borderColor = "#86efac";
+      }
+      const packExportCard = document.getElementById("packExportVendorCard");
+      if (packExportCard) {
+        packExportCard.style.display = isClientMode ? "none" : "";
+      }
       const licGrid = document.getElementById("licInfoGrid");
       if (licGrid) {
         const uMax = lic.max_users ? `${lic.active_users_count || 0} / ${lic.max_users}` : `${lic.active_users_count || 0} / Unlimited`;
@@ -4528,7 +4544,11 @@
       const featRow = document.getElementById("licFeaturesRow");
       if (featRow) {
         const feats = lic.features || [];
-        featRow.innerHTML = feats.map((f) => `<span class="badge" style="font-size:10.5px;background:#eef2ff;color:#3730a3;">✨ ${escapeHtml(f)}</span>`).join("");
+        const allowedCls = lic.allowed_classes || ["*"];
+        const clsBadges = allowedCls.includes("*")
+          ? `<span class="badge badge-ok" style="font-size:10.5px;">📚 Class Aktif: Semua Class (*)</span>`
+          : allowedCls.map((c) => `<span class="badge badge-ok" style="font-size:10.5px;">🪪 Class: ${escapeHtml(String(c).toUpperCase())}</span>`).join("");
+        featRow.innerHTML = clsBadges + feats.map((f) => `<span class="badge" style="font-size:10.5px;background:#eef2ff;color:#3730a3;">✨ ${escapeHtml(f)}</span>`).join("");
       }
       const packClsEl = document.getElementById("packClassCheckList");
       if (packClsEl) {
@@ -4773,8 +4793,7 @@
   // 2. Template Layout: Live Test Template Extraction (with Smart Anchor support)
   document.getElementById("testTplExtractBtn")?.addEventListener("click", async () => {
     const box = document.getElementById("tplLiveTestBox");
-    const fileInp = document.getElementById("tplSampleFile");
-    const file = fileInp?.files?.[0];
+    const file = tplSampleFile || document.getElementById("tplSampleInput")?.files?.[0];
     if (!file) { showToast("Pilih gambar/PDF contoh di langkah 1 terlebih dahulu.", "warn"); return; }
     if (!tplBoxes.length) { showToast("Tandai minimal 1 kotak field atau isi Anchor Teks dulu.", "warn"); return; }
     const fd = new FormData();

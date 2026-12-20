@@ -230,8 +230,8 @@ def auto_orient_upright(image: np.ndarray) -> Tuple[np.ndarray, int]:
 
     h, w = image.shape[:2]
     max_s = max(h, w)
-    if max_s > 820:
-        sc = 820.0 / float(max_s)
+    if max_s > 520:
+        sc = 520.0 / float(max_s)
         thumb = cv2.resize(image, (int(w * sc), int(h * sc)), interpolation=cv2.INTER_AREA)
     else:
         thumb = image
@@ -598,7 +598,8 @@ def preprocess_image(
         applied_steps.append("remove_shadow")
 
     if opts.denoise:
-        img = cv2.fastNlMeansDenoisingColored(img, None, 6, 6, 7, 21)
+        # Bilateral filter is ~100x faster than fastNlMeansDenoisingColored on CPU while keeping text edges sharp
+        img = cv2.bilateralFilter(img, 5, 35, 35)
         applied_steps.append("denoise")
 
     if opts.enhance_contrast:

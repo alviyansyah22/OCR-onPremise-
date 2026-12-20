@@ -14,8 +14,8 @@ $TempStage   = "D:\Aplikasi ngoding\OCR Onpremise\storage\tmp\client_release_sta
 if (Test-Path $TempStage) { Remove-Item -Recurse -Force $TempStage }
 New-Item -ItemType Directory -Force -Path $TempStage | Out-Null
 
-$ExcludeDirs  = @(".git", ".venv", "storage", "__pycache__", ".pytest_cache", "node_modules")
-$ExcludeFiles = @("*.pem", "*.key", "*.log", "*.zip", ".env", "generate_license.py")
+$ExcludeDirs  = @(".git", ".venv", "storage", "__pycache__", ".pytest_cache", "node_modules", "vendor_portal")
+$ExcludeFiles = @("*.pem", "*.key", "*.log", "*.zip", "*.db", "_tmp_*", ".env", "generate_license.py")
 
 # Copy files safely with robocopy
 $roboArgs = @(
@@ -26,8 +26,8 @@ $roboArgs = @(
 & robocopy @roboArgs | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Robocopy gagal dengan kode $LASTEXITCODE" }
 
-# Double-check zero private keys leaked
-$leaked = Get-ChildItem -Path $TempStage -Recurse -Include "*.pem","*private*","generate_license.py",".env" -ErrorAction SilentlyContinue
+# Double-check zero private keys or vendor-only tools leaked
+$leaked = Get-ChildItem -Path $TempStage -Recurse -Include "*.pem","*private*","generate_license.py","vendor_server.py",".env" -ErrorAction SilentlyContinue
 if ($leaked) {
     Remove-Item -Recurse -Force $TempStage
     throw "ABORT! Ditemukan file sensitif yang tidak boleh dikirim ke klien: $($leaked.FullName -join ', ')"

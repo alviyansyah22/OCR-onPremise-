@@ -18,8 +18,13 @@
     },
     {
       "name": "ocr-engine-2",
-      "url": "http://192.168.20.163:8012",
-      "enabled": false
+      "url": "http://127.0.0.1:8013",
+      "enabled": true
+    },
+    {
+      "name": "ocr-engine-3",
+      "url": "http://127.0.0.1:8014",
+      "enabled": true
     }
   ]
 }

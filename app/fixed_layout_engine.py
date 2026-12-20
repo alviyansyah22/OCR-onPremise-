@@ -648,53 +648,89 @@ def _format_paspor_date(raw: str) -> str:
 
 
 def _fill_paspor_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any], full_text: str) -> None:
-    # 0) Clean bogus no_reg if primary parser grabbed right-column typo label like 'KANRANANY'
+    # 0) Clean bogus label-bleed values from primary parser before MRZ & positional extraction
     if not _is_empty(fields.get("no_reg")) and not re.search(r"\d", str(fields["no_reg"])):
         fields["no_reg"] = None
+    if not _is_empty(fields.get("jenis_kelamin")):
+        jk_up = str(fields["jenis_kelamin"]).strip().upper()
+        if jk_up not in ("LAKI-LAKI", "PEREMPUAN", "L", "P", "M", "F", "L/M", "P/F"):
+            fields["jenis_kelamin"] = None
+    if not _is_empty(fields.get("tempat_lahir")):
+        if re.search(r"\b(?:PLACE|BIRTH|TEMPAT|LAHIR|KELAMIN|KALAMIN|SEX|DATE|ISSUE|EXPIR|BERLAKU)\b", str(fields["tempat_lahir"]), re.IGNORECASE):
+            fields["tempat_lahir"] = None
+    if not _is_empty(fields.get("kantor_imigrasi")):
+        if re.search(r"\b(?:KANTOR|ISSUING|OFFICE|MENGELUARKAN|BERLAKU|EXPIR)\b", str(fields["kantor_imigrasi"]), re.IGNORECASE):
+            fields["kantor_imigrasi"] = None
 
     lines = [ln.strip().replace(" ", "") for ln in full_text.splitlines() if ln.strip()]
 
-    # 1) MRZ Line 1 & Line 2 (tolerant to OCR '1DN'/'0DN' for 'IDN' and check-digit/filler noise)
-    mrz1 = next((ln for ln in lines if re.match(r"^P[<A-Z0-9]", ln) and ln.count("<") >= 6 and len(ln) >= 28), None)
+    # 1) MRZ Line 1 & Line 2 (supports ALL RI passport types: P=Biasa/e-Paspor, D=Dinas/Diplomatik, S=SPLP)
+    mrz1 = next((ln for ln in lines if re.match(r"^[PDS][<A-Z0-9]", ln) and ln.count("<") >= 5 and len(ln) >= 26), None)
     mrz2 = next(
         (
             ln
             for ln in lines
-            if len(ln) >= 28
-            and re.match(r"^[A-Z0-9<]{9}[0-9O][A-Z0-9]{3}[0-9O]{6}[0-9O][MF<][0-9O]{6}[0-9O]", ln)
+            if len(ln) >= 26
+            and re.match(r"^[A-Z0-9<]{9}[0-9O<][A-Z0-9]{3}[0-9O]{6}[0-9O][MF<][0-9O]{6}[0-9O]", ln)
         ),
         None,
     )
 
+    # Priority #1 Authoritative ICAO MRZ (directly overwrites noisy regex parser values!)
     if mrz1:
-        _set_if_empty(fields, "mrz_line_1", mrz1)
-        _set_if_empty(fields, "jenis_paspor", "P")
+        fields["mrz_line_1"] = mrz1
+        fields["jenis_paspor"] = mrz1[0] if mrz1[0] in ("P", "D", "S") else "P"
         cc = mrz1[2:5].replace("<", "").replace("1", "I").replace("0", "O")
-        _set_if_empty(fields, "kode_negara", cc)
+        fields["kode_negara"] = "IDN" if cc in ("IDN", "ODN", "IDM") else cc
         raw_name = mrz1[5:].replace("<<", " ").replace("<", " ")
         raw_name = re.sub(r"\s+", " ", raw_name).strip()
         if raw_name:
-            _set_if_empty(fields, "nama_lengkap", raw_name)
+            fields["nama_lengkap"] = raw_name
 
     if mrz2:
-        _set_if_empty(fields, "mrz_line_2", mrz2)
+        fields["mrz_line_2"] = mrz2
         pno = mrz2[0:9].replace("<", "")
         nat = mrz2[10:13].replace("<", "").replace("1", "I").replace("0", "O")
+        if nat in ("ODN", "IDM"):
+            nat = "IDN"
         dob_raw = mrz2[13:19].replace("O", "0")
         dob_yy, dob_mm, dob_dd = dob_raw[0:2], dob_raw[2:4], dob_raw[4:6]
         sex = "PEREMPUAN" if mrz2[20] == "F" else ("LAKI-LAKI" if mrz2[20] == "M" else "")
         exp_raw = mrz2[21:27].replace("O", "0")
         exp_yy, exp_mm, exp_dd = exp_raw[0:2], exp_raw[2:4], exp_raw[4:6]
-        _set_if_empty(fields, "no_paspor", pno)
-        _set_if_empty(fields, "kode_negara", nat)
-        _set_if_empty(fields, "kewarganegaraan", "INDONESIA" if nat == "IDN" else nat)
+        if pno:
+            fields["no_paspor"] = pno
+        if nat:
+            fields["kode_negara"] = nat
+            fields["kewarganegaraan"] = "INDONESIA" if nat == "IDN" else nat
         if dob_yy.isdigit() and dob_mm.isdigit() and dob_dd.isdigit():
             yr = (2000 + int(dob_yy)) if int(dob_yy) <= 26 else (1900 + int(dob_yy))
-            _set_if_empty(fields, "tanggal_lahir", f"{dob_dd}-{dob_mm}-{yr:04d}")
+            fields["tanggal_lahir"] = f"{dob_dd}-{dob_mm}-{yr:04d}"
         if sex:
-            _set_if_empty(fields, "jenis_kelamin", sex)
+            fields["jenis_kelamin"] = sex
         if exp_yy.isdigit() and exp_mm.isdigit() and exp_dd.isdigit():
-            _set_if_empty(fields, "tanggal_habis_berlaku", f"{exp_dd}-{exp_mm}-20{exp_yy}")
+            fields["tanggal_habis_berlaku"] = f"{exp_dd}-{exp_mm}-20{exp_yy}"
+
+    # 1b) Combined single-row biodata line parser: e.g. "29 APR 1997 P/F NUSA WUNGU" or "20 SEP 2002 L/M TEKALONG"
+    # Stop tempat_lahir strictly at newline so next-line labels like 'GELUARAN /DATE OF ISSUE' never bleed in!
+    m_comb = re.search(
+        r"(\d{1,2}\s+(?:JAN|FEB|MAR|APR|MEI|MAY|JUN|JUL|AGS|AUG|SEP|OKT|OCT|NOV|DES|DEC)\s+\d{4})\s+(P\s*/\s*F|L\s*/\s*M)\s+([A-Z][A-Z \t\.\-]{2,28})",
+        full_text.upper(),
+    )
+    if m_comb:
+        _set_if_empty(fields, "tanggal_lahir", _format_paspor_date(m_comb.group(1)))
+        sex_tok = m_comb.group(2).replace(" ", "")
+        _set_if_empty(fields, "jenis_kelamin", "PEREMPUAN" if sex_tok == "P/F" else "LAKI-LAKI")
+        tp_val = re.sub(r"\s+", " ", m_comb.group(3)).strip(" .,-")
+        if tp_val and not re.search(r"TEMPAT|PLACE|BIRTH|DATE|ISSUE|EXPIR", tp_val):
+            _set_if_empty(fields, "tempat_lahir", tp_val)
+
+    # Also detect standalone P/F or L/M anywhere in biodata if jenis_kelamin still empty
+    if _is_empty(fields.get("jenis_kelamin")):
+        if re.search(r"\bP\s*/\s*F\b", full_text.upper()):
+            fields["jenis_kelamin"] = "PEREMPUAN"
+        elif re.search(r"\bL\s*/\s*M\b", full_text.upper()):
+            fields["jenis_kelamin"] = "LAKI-LAKI"
 
     # 2) Visual Biodata Grid Fallback (fills Tempat Lahir, Tgl Pengeluaran, No Reg, Kantor Imigrasi, Nama, etc.)
     if not pblocks:
@@ -749,51 +785,119 @@ def _fill_paspor_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any
         if _is_empty(fields.get("tempat_lahir")):
             tp_cands = [
                 b for b in pblocks
-                if abs(b["ry"] - ry_dob) <= 0.045 and b["rx"] >= 0.60
+                if abs(b["ry"] - ry_dob) <= 0.065 and b["rx"] >= 0.55
                 and not _PASPOR_DATE_RE.search(b["text"])
-                and not re.search(r"TEMPAT\s*LAHIR|PLACE\s*OF\s*BIRTH", b["text"], re.IGNORECASE)
+                and not re.fullmatch(r"(?:P\s*/\s*F|L\s*/\s*M|P|L|M|F)", b["text"].strip().upper())
+                and not re.search(r"TEMPAT\s*LAHIR|PLACE\s*OF\s*BIRTH|KELAMIN|SEX", b["text"], re.IGNORECASE)
             ]
             if tp_cands:
+                tp_cands.sort(key=lambda x: abs(x["ry"] - ry_dob))
                 _set_if_empty(fields, "tempat_lahir", tp_cands[0]["text"].strip(' "\'.,').upper())
     if len(left_dates) >= 2:
         _set_if_empty(fields, "tanggal_pengeluaran", left_dates[1][2])
     if right_dates:
         _set_if_empty(fields, "tanggal_habis_berlaku", right_dates[-1][2])
 
-    # No. Reg (alphanumeric 10-18 chars like 1A11KB6868AWNW on left) & Kantor Imigrasi (same row on right, e.g. SINGKAWANG)
+    # No. Reg (alphanumeric 10-18 chars like 1A11KB6868AWNW on left) & Kantor Imigrasi (same row on right, e.g. KALIANDA / SINGKAWANG)
     ry_reg = None
     if _is_empty(fields.get("no_reg")):
         for b in pblocks:
-            if 0.55 <= b["ry"] <= 0.85 and b["rx"] < 0.58:
+            if 0.52 <= b["ry"] <= 0.88 and b["rx"] < 0.65:
                 tok = re.sub(r"[^A-Z0-9]", "", b["text"].upper())
-                if 10 <= len(tok) <= 18 and re.search(r"[A-Z]", tok) and re.search(r"\d", tok):
+                if 10 <= len(tok) <= 18 and re.search(r"[A-Z]", tok) and re.search(r"\d", tok) and "<" not in b["text"]:
                     fields["no_reg"] = tok
                     ry_reg = b["ry"]
                     break
+    else:
+        existing_reg = re.sub(r"[^A-Z0-9]", "", str(fields["no_reg"]).upper())
+        ry_reg = next(
+            (b["ry"] for b in pblocks if existing_reg and existing_reg in re.sub(r"[^A-Z0-9]", "", b["text"].upper())),
+            None,
+        )
     if ry_reg is None:
-        ry_reg = next((b["ry"] for b in pblocks if re.search(r"NO\.?\s*REG", b["text"], re.IGNORECASE)), None)
+        ry_reg = next((b["ry"] for b in pblocks if re.search(r"NO\.?\s*REG|KANTOR\s*YANG|ISSUING", b["text"], re.IGNORECASE)), None)
 
     if _is_empty(fields.get("kantor_imigrasi")) and ry_reg is not None:
         ki_cands = [
             b for b in pblocks
-            if abs(b["ry"] - ry_reg) <= 0.045 and b["rx"] >= 0.58
-            and not re.search(r"KANTOR|ISSUING|OFFICE|KANRANANY", b["text"], re.IGNORECASE)
+            if abs(b["ry"] - ry_reg) <= 0.075 and b["rx"] >= 0.55
+            and "<" not in b["text"]
+            and not re.search(r"KANTOR|ISSUING|OFFICE|KANRANANY|MENGELUARKAN", b["text"], re.IGNORECASE)
             and not re.search(r"\d{4}", b["text"])
         ]
         if ki_cands:
-            ki_cands.sort(key=lambda x: x["ry"], reverse=True)
+            ki_cands.sort(key=lambda x: abs(x["ry"] - ry_reg))
             _set_if_empty(fields, "kantor_imigrasi", ki_cands[0]["text"].strip(' "\'.,').upper())
 
 
+def _purge_invalid_primary_fields(dtype: str, fields: Dict[str, Any]) -> None:
+    """Priority #1 Format & Anti-Label-Bleed Gate for all 7 fixed-structure RI documents.
+
+    Clears any malformed or label-bleed value from the legacy regex parser BEFORE the
+    Fixed-Structure Positional & MRZ Engine runs, so structured rules ALWAYS win as Priority #1.
+    """
+    from app.fuzzy_extractor import is_label_bleed_value
+
+    for k in list(fields.keys()):
+        v = fields.get(k)
+        if _is_empty(v):
+            continue
+        vs = str(v).strip()
+        # Universal label-bleed purge (never let a label fragment block positional extraction!)
+        if k not in ("mrz_line_1", "mrz_line_2") and (
+            _GENERIC_LABEL_BLEED_RE.match(vs) or is_label_bleed_value(vs, [k.replace("_", " ")])
+        ):
+            fields[k] = None
+            continue
+
+    if dtype == "ktp":
+        if not _is_empty(fields.get("nik")) and not re.fullmatch(r"\d{16}", re.sub(r"\D", "", str(fields["nik"]))):
+            fields["nik"] = None
+        if not _is_empty(fields.get("rt_rw")) and not re.search(r"\d{1,3}\s*/\s*\d{1,3}", str(fields["rt_rw"])):
+            fields["rt_rw"] = None
+        if not _is_empty(fields.get("jenis_kelamin")) and str(fields["jenis_kelamin"]).strip().upper() not in ("LAKI-LAKI", "PEREMPUAN"):
+            fields["jenis_kelamin"] = None
+        if not _is_empty(fields.get("kewarganegaraan")) and str(fields["kewarganegaraan"]).strip().upper() not in ("WNI", "WNA"):
+            fields["kewarganegaraan"] = None
+        if not _is_empty(fields.get("gol_darah")) and str(fields["gol_darah"]).strip().upper() not in ("A", "B", "AB", "O", "-"):
+            fields["gol_darah"] = None
+    elif dtype == "npwp":
+        if not _is_empty(fields.get("no_npwp")) and len(re.sub(r"\D", "", str(fields["no_npwp"]))) not in (15, 16):
+            fields["no_npwp"] = None
+        if not _is_empty(fields.get("nik_npwp16")) and len(re.sub(r"\D", "", str(fields["nik_npwp16"]))) != 16:
+            fields["nik_npwp16"] = None
+        for k in ("nama_wajib_pajak", "alamat"):
+            if not _is_empty(fields.get(k)) and re.search(r"DIREKTORAT\s*JENDERAL|KEMENTERIAN\s*KEUANGAN|PAJAK\s*DIREKTORAT", str(fields[k]), re.IGNORECASE):
+                fields[k] = None
+    elif dtype == "kk":
+        if not _is_empty(fields.get("no_kk")) and len(re.sub(r"\D", "", str(fields["no_kk"]))) != 16:
+            fields["no_kk"] = None
+        if not _is_empty(fields.get("kode_pos")) and not re.fullmatch(r"\d{5}", str(fields["kode_pos"]).strip()):
+            fields["kode_pos"] = None
+        if not _is_empty(fields.get("rt_rw")) and not re.search(r"\d{1,3}\s*/\s*\d{1,3}", str(fields["rt_rw"])):
+            fields["rt_rw"] = None
+    elif dtype == "sim":
+        if not _is_empty(fields.get("no_sim")) and len(re.sub(r"\D", "", str(fields["no_sim"]))) < 10:
+            fields["no_sim"] = None
+    elif dtype == "kartu_indonesia_sehat":
+        if not _is_empty(fields.get("nomor_kartu")) and len(re.sub(r"\D", "", str(fields["nomor_kartu"]))) != 13:
+            fields["nomor_kartu"] = None
+        if not _is_empty(fields.get("nik")) and len(re.sub(r"\D", "", str(fields["nik"]))) != 16:
+            fields["nik"] = None
+    elif dtype == "stnk":
+        if not _is_empty(fields.get("tahun_pembuatan")) and not re.fullmatch(r"(?:19|20)\d{2}", str(fields["tahun_pembuatan"]).strip()):
+            fields["tahun_pembuatan"] = None
+
+
 # ---------------------------------------------------------------------------
-# Unified Entry Point
+# Unified Entry Point (Priority #1 for 7 Fixed-Structure RI Document Classes)
 # ---------------------------------------------------------------------------
 def apply_fixed_layout_fallback(
     doc_type: str,
     blocks: List[Dict[str, Any]],
     parsed_result: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Non-destructively fill any missing fields on fixed-structure Indonesian documents."""
+    """Authoritative Priority #1 Fixed-Structure & MRZ Engine for 7 standard RI documents."""
     dtype = (doc_type or "").strip().lower()
     if dtype not in FIXED_LAYOUT_DOC_TYPES or not isinstance(parsed_result, dict):
         return parsed_result
@@ -801,6 +905,9 @@ def apply_fixed_layout_fallback(
     fields = parsed_result.setdefault("fields", {})
     if not isinstance(fields, dict):
         return parsed_result
+
+    # Priority #1 Gate: purge invalid/label-bleed values from legacy regex before positional/MRZ extraction
+    _purge_invalid_primary_fields(dtype, fields)
 
     pblocks = _extract_positioned_blocks(blocks)
     full_text = "\n".join(str(b.get("text") or "").strip() for b in (blocks or []) if b.get("text"))

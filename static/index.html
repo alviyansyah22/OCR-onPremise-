@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OCR On-Premise — PaddleOCR CPU + PostgreSQL</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261216e" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261220a" />
 </head>
 <body>
   <!-- Login Overlay -->
@@ -106,7 +106,7 @@
         <div class="step-section mt-md">
           <div class="step-label"><span class="step-dot">2</span>Engine OCR</div>
           <div class="doc-type-grid" id="engineGroup">
-            <button type="button" class="doc-chip active" data-engine="paddleocr">
+            <button type="button" class="doc-chip" data-engine="paddleocr">
               <span class="chip-title">⚡ PaddleOCR</span>
               <span class="chip-desc">Cepat &amp; akurat (CPU)</span>
             </button>
@@ -114,7 +114,7 @@
               <span class="chip-title">🔤 Tesseract</span>
               <span class="chip-desc" id="tesseractChipDesc">Teks scan bersih</span>
             </button>
-            <button type="button" class="doc-chip chip-wide" data-engine="hybrid" id="hybridChip">
+            <button type="button" class="doc-chip chip-wide active" data-engine="hybrid" id="hybridChip">
               <span class="chip-title">✨ Hybrid 3-Way (Paddle + Tesseract + DocTR)</span>
               <span class="chip-desc" id="hybridChipDesc">Akurasi tertinggi 100% lokal • Smart DocTR Rescue otomatis</span>
             </button>
@@ -125,6 +125,10 @@
             <button type="button" class="doc-chip" data-engine="surya" id="suryaChip">
               <span class="chip-title">☀️ Surya OCR</span>
               <span class="chip-desc" id="suryaChipDesc">VLM Lokal (ideal GPU)</span>
+            </button>
+            <button type="button" class="doc-chip chip-wide chip-local-vision" data-engine="local_vision" id="localVisionChip">
+              <span class="chip-title">🧠 Local Vision AI <span class="offline-pill">OFFLINE AI</span></span>
+              <span class="chip-desc" id="localVisionChipDesc">Model qwen2.5vl:3b • Seperti Gemini 100% lokal (auto-unload RAM)</span>
             </button>
             <button type="button" class="doc-chip chip-wide chip-gemini hidden" data-engine="gemini" id="geminiChip">
               <span class="chip-title">💎 Gemini Vision AI <span class="gemini-pill">CLOUD AI</span></span>
@@ -634,7 +638,7 @@
   </div>
 
   <div id="globalToast" class="global-toast hidden"></div>
-  <script src="/static/app.js?v=20261218a"></script>
+  <script src="/static/app.js?v=20261220a"></script>
   <script src="/static/help.js?v=20261218a"></script>
 </body>
 </html>

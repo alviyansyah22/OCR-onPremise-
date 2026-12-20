@@ -75,6 +75,7 @@ def internal_health(x_internal_token: Optional[str] = Header(default=None, alias
         "service": "3_OCR_Engine_Service",
         "node": platform.node(),
         "status": "ok",
+        "default_engine": os.getenv("OCR_DEFAULT_ENGINE", "hybrid"),
         "engines": [e["key"] for e in engines if e.get("available")] + (["gemini"] if gem.get("ready") else []),
     }
 
@@ -114,7 +115,7 @@ def _compute_ocr_sync(
         min_side=base_opts.min_side,
     )
 
-    norm_eng = (engine_key or "paddleocr").strip().lower()
+    norm_eng = (engine_key or os.getenv("OCR_DEFAULT_ENGINE", "hybrid")).strip().lower()
     pages_out: List[Dict[str, Any]] = []
     used_engine_name = ""
     used_engine_key = norm_eng

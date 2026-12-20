@@ -369,15 +369,17 @@ def run_hybrid_page_ocr(
                     }
                 )
 
-            # Per-field crop OCR for fixed-layout KTP fields:
-            # Always crop critical fields (nik, rt_rw, gol_darah, tempat_tgl_lahir),
-            # or any field where full-page PaddleOCR & Tesseract disagree or missed a value.
-            if doc_type.lower() == "ktp" and key in KTP_FIXED_ROIS:
+            # Per-field crop OCR for critical KTP fields ONLY when missing or invalid format
+            # (saves 10-15s on CPU by skipping unnecessary tesseract.exe subprocess spawns)
+            if doc_type.lower() == "ktp" and key in ("nik", "rt_rw", "tempat_tgl_lahir"):
                 p_val = (p_fields.get(key) or "").strip().upper()
-                t_val = (t_fields.get(key) or "").strip().upper()
-                both_agree = bool(p_val and t_val and p_val == t_val)
-                is_critical = key in ("nik", "rt_rw", "gol_darah", "tempat_tgl_lahir")
-                if is_critical or not both_agree:
+                p_format_ok = (
+                    (key == "nik" and bool(re.fullmatch(r"\d{16}", p_val)))
+                    or (key == "rt_rw" and bool(re.fullmatch(r"\d{1,3}/\d{1,3}", p_val)))
+                    or (key == "tempat_tgl_lahir" and bool(re.search(r"\d{2}-\d{2}-\d{4}", p_val)))
+                )
+                needs_crop = (not p_val) or (not p_format_ok)
+                if needs_crop:
                     crop = _find_anchor_crop(image, paddle_blocks, key)
                     used_fixed_roi = False
                     if crop is None:
@@ -385,6 +387,7 @@ def run_hybrid_page_ocr(
                         used_fixed_roi = True
                     if crop is not None:
                         p_txt, p_c = _ocr_crop_paddle(paddle, crop)
+                        paddle_crop_valid = False
                         if p_txt:
                             cleaned_p = _clean_ktp_value(key, _strip_leading_label(key, p_txt))
                             if cleaned_p and _is_valid_crop_candidate(key, cleaned_p, p_c, used_fixed_roi):
@@ -395,17 +398,21 @@ def run_hybrid_page_ocr(
                                         "confidence": p_c,
                                     }
                                 )
-                        t_txt, t_c = _ocr_crop_tesseract(tess, crop, key)
-                        if t_txt:
-                            cleaned_t = _clean_ktp_value(key, _strip_leading_label(key, t_txt))
-                            if cleaned_t and _is_valid_crop_candidate(key, cleaned_t, t_c, used_fixed_roi):
-                                candidates.append(
-                                    {
-                                        "source": "tesseract_crop",
-                                        "value": cleaned_t,
-                                        "confidence": t_c,
-                                    }
-                                )
+                                if p_c >= 0.88:
+                                    paddle_crop_valid = True
+                        # Skip spawning tesseract.exe subprocess if Paddle crop already succeeded cleanly
+                        if not paddle_crop_valid:
+                            t_txt, t_c = _ocr_crop_tesseract(tess, crop, key)
+                            if t_txt:
+                                cleaned_t = _clean_ktp_value(key, _strip_leading_label(key, t_txt))
+                                if cleaned_t and _is_valid_crop_candidate(key, cleaned_t, t_c, used_fixed_roi):
+                                    candidates.append(
+                                        {
+                                            "source": "tesseract_crop",
+                                            "value": cleaned_t,
+                                            "confidence": t_c,
+                                        }
+                                    )
 
             picked = _pick_best_field(doc_type.lower(), key, candidates)
             merged_fields[key] = picked["value"]
@@ -418,7 +425,9 @@ def run_hybrid_page_ocr(
         if doc_type.lower() == "ktp":
             merged_fields = normalize_ktp_fields(merged_fields)
 
-        # Smart 3-Way DocTR (ONNX) Rescue: ONLY triggered when fields are missing, low-score, or have character anomalies!
+        # Smart 3-Way DocTR (ONNX) Rescue: ONLY triggered when genuinely needed!
+        # (Missing CRITICAL field, detected character anomaly, or low overall OCR confidence <0.78)
+        # Prevents wasting 6-10s running DocTR on clean documents where only optional fields are empty.
         doctr_used = False
         doctr_conf = 0.0
         doctr_rescued: List[str] = []
@@ -427,16 +436,31 @@ def run_hybrid_page_ocr(
             from app.enterprise import detect_field_character_anomalies
 
             anomalies = detect_field_character_anomalies(merged_fields)
+            _CRITICAL_BY_DOC: Dict[str, Tuple[str, ...]] = {
+                "ktp": ("nik", "nama", "tempat_tgl_lahir", "alamat"),
+                "kk": ("no_kk", "nama_kepala_keluarga"),
+                "npwp": ("no_npwp", "nama_wajib_pajak"),
+                "paspor": ("no_paspor", "nama_lengkap"),
+                "invoice": ("invoice_number", "total"),
+                "faktur_pajak": ("no_faktur", "total_harga"),
+                "struk_belanja": ("total",),
+            }
+            dt_low = doc_type.lower()
+            crit_keys = _CRITICAL_BY_DOC.get(dt_low, ())
+            missing_critical = [k for k in crit_keys if k in all_keys and not merged_fields.get(k)]
             trouble_keys = [
                 k for k in all_keys
                 if not merged_fields.get(k)
                 or k in anomalies
                 or (
-                    field_meta.get(k, {}).get("score", 1.0) < 0.80
+                    field_meta.get(k, {}).get("score", 1.0) < 0.78
                     and not str(field_meta.get(k, {}).get("winner_source") or "").startswith("consensus")
                 )
             ]
-            if trouble_keys and importlib.util.find_spec("onnxtr") is not None:
+            import os as _os
+            doctr_rescue_enabled = _os.getenv("HYBRID_DOCTR_RESCUE", "false").strip().lower() in ("1", "true", "yes")
+            need_doctr_rescue = doctr_rescue_enabled and bool(missing_critical or anomalies or primary_conf < 0.78)
+            if need_doctr_rescue and trouble_keys and importlib.util.find_spec("onnxtr") is not None:
                 doctr = get_ocr_engine("doctr")
                 doctr_blocks = doctr.predict(image)
                 doctr_conf = (

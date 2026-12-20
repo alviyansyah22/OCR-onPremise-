@@ -2264,6 +2264,35 @@ input[type="file"]::file-selector-button:hover {
   box-shadow: 0 3px 10px -2px rgba(79, 70, 229, 0.22);
 }
 
+.doc-chip.chip-local-vision {
+  border-color: #6ee7b7;
+  background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 55%, #ecfeff 100%);
+}
+
+.doc-chip.chip-local-vision:hover {
+  border-color: #10b981;
+  background: linear-gradient(135deg, #d1fae5 0%, #dcfce7 55%, #cffafe 100%);
+}
+
+.doc-chip.chip-local-vision.active {
+  border-color: #059669;
+  background: linear-gradient(135deg, #d1fae5 0%, #dcfce7 50%, #ccfbf1 100%);
+  box-shadow: 0 4px 14px -2px rgba(5, 150, 105, 0.30);
+}
+
+.offline-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: linear-gradient(135deg, #059669 0%, #0d9488 100%);
+  color: #ffffff;
+  vertical-align: middle;
+}
+
 .doc-chip.chip-gemini {
   border-color: #c4b5fd;
   background: linear-gradient(135deg, #f5f3ff 0%, #eff6ff 55%, #ecfeff 100%);

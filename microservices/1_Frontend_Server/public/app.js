@@ -140,7 +140,7 @@
   let maxFileSizeMb = 100;
   let uploadMode = "single"; // single | batch
   let selectedFiles = [];
-  let selectedEngine = "paddleocr";
+  let selectedEngine = "hybrid";
   let selectedDocType = "general";
   let lastResult = null;
   let lastBatchId = null;

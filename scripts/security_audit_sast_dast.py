@@ -1,4 +1,4 @@
-"""100% Offline Automated SAST + DAST Security Verification Suite for OCR On-Premise.
+r"""100% Offline Automated SAST + DAST Security Verification Suite for OCR On-Premise.
 
 Usage:
     .\.venv\Scripts\python.exe scripts\security_audit_sast_dast.py --target http://127.0.0.1:8000

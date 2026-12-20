@@ -130,12 +130,16 @@ from app.export_dispatcher import (
     test_export_destination,
 )
 from app.gemini_ocr import get_gemini_config, run_gemini_page_ocr, test_gemini_connection
+from app.local_vision_ocr import get_local_vision_status, run_local_vision_page_ocr
 from app.imap_watcher import get_imap_status, poll_imap_once, test_imap_connection
 from app.ldap_auth import authenticate_via_ldap, get_ldap_config, test_ldap_connection
 from app.licensing import (
     check_class_pack_allowed,
     check_license_enforcement,
     check_user_quota_allowed,
+    filter_classes_by_license,
+    get_deployment_role,
+    is_enforcement_locked_by_env,
     is_license_enforcement_active,
     verify_license_key,
 )
@@ -796,9 +800,17 @@ def _process_single_file_bytes(
                 else None
             )
             if matched_tpl:
-                if str(matched_tpl.get("name") or "").startswith("[Auto-Learn]"):
+                tpl_name = str(matched_tpl.get("name") or "")
+                existing_filled = sum(1 for v in ((structured or {}).get("fields") or {}).values() if v and str(v).strip())
+                if tpl_name.startswith("[Auto-Learn]") or (
+                    (template_id or "auto").strip().lower() == "auto"
+                    and (tpl_name.startswith("[Standar]") or tpl_name.startswith("[Standar RI]"))
+                    and existing_filled >= 2
+                ):
+                    # Fast spatial merge using ALREADY-COMPUTED full-page blocks (<5ms, zero redundant crop OCR!)
                     structured, _ = apply_auto_learned_template_merge(
-                        processed_img, blocks, structured, matched_tpl, engine_key="hybrid", page_num=idx
+                        None, blocks, structured, matched_tpl, engine_key="hybrid", page_num=idx,
+                        page_width=int(processed_img.shape[1]), page_height=int(processed_img.shape[0]),
                     )
                 else:
                     tpl_res = extract_with_template(processed_img, matched_tpl, engine_key="hybrid")
@@ -890,6 +902,65 @@ def _process_single_file_bytes(
                 page_entry["preview_base64"] = _encode_preview_jpeg(processed_img)
             pages_output.append(page_entry)
         used_engine_key = "gemini"
+    elif normalized_engine == "local_vision":
+        lv_opts = PreprocessOptions(
+            auto_orient=bool(auto_orient) if auto_orient is not None else False,
+            auto_crop=opts.auto_crop,
+            remove_shadow=opts.remove_shadow,
+            denoise=opts.denoise,
+            enhance_contrast=opts.enhance_contrast,
+            sharpen=opts.sharpen,
+            deskew=False,
+            binarize=opts.binarize,
+            grayscale=opts.grayscale,
+            remove_lines=opts.remove_lines,
+            handwriting_mode=opts.handwriting_mode,
+            max_side=opts.max_side,
+            min_side=opts.min_side,
+        )
+        for idx, raw_img in enumerate(images, start=1):
+            p_base = 18 + int(((idx - 1) / num_imgs) * 64)
+            p_mid = 18 + int(((idx - 0.55) / num_imgs) * 64)
+            p_end = 18 + int(((idx - 0.15) / num_imgs) * 64)
+            _report(p_base, 2, f"Preprocessing — Halaman {idx}/{num_imgs}...")
+            processed_img, pre_meta = preprocess_image(raw_img, lv_opts)
+            _report(p_mid, 3, f"Menjalankan Local Vision AI (Offline) — Hal. {idx}/{num_imgs}...")
+            lv = run_local_vision_page_ocr(processed_img, doc_type=doc_type)
+            used_engine_name = lv["engine_name"]
+            full_text = lv["full_text"]
+            blocks = lv["blocks"]
+            _report(p_end, 4, f"Menyusun Metadata Local Vision AI — Hal. {idx}/{num_imgs}...")
+            eff_lv_type = (
+                lv.get("detected_doc_type")
+                if (doc_type or "").strip().lower() == "auto" and lv.get("detected_doc_type")
+                else (doc_type or "general").strip().lower()
+            )
+            structured = {
+                "document_type": eff_lv_type,
+                "fields": dict(lv.get("fields") or {}),
+                "items": list(lv.get("items") or []),
+                "source": "local_vision_offline",
+            }
+            full_text, structured, applied_learning = apply_approved_learning(eff_lv_type, full_text, structured)
+            spell_corrections = []
+            visual_elements = detect_visual_elements(processed_img, blocks, doc_type=eff_lv_type)
+            page_entry = {
+                "page": idx,
+                "width": int(processed_img.shape[1]),
+                "height": int(processed_img.shape[0]),
+                "preprocessing": pre_meta,
+                "full_text": full_text,
+                "avg_confidence": lv["avg_confidence"],
+                "blocks": blocks,
+                "structured": structured,
+                "visual_elements": visual_elements,
+                "applied_learning": applied_learning,
+                "spell_corrections": spell_corrections,
+            }
+            if include_preview:
+                page_entry["preview_base64"] = _encode_preview_jpeg(processed_img)
+            pages_output.append(page_entry)
+        used_engine_key = "local_vision"
     else:
         engine = get_ocr_engine(normalized_engine)
         used_engine_key = engine.engine_key
@@ -964,10 +1035,10 @@ def _process_single_file_bytes(
         combined_text = "\n\n".join(p.get("full_text", "") for p in pages_output if p.get("full_text"))
 
         if (doc_type or "").strip().lower() == "auto":
-            if used_engine_key == "gemini":
+            if used_engine_key in ("gemini", "local_vision"):
                 gem_dt = str((p0.get("structured") or {}).get("document_type") or "").strip().lower()
                 resolved_doc_type = gem_dt if (gem_dt and gem_dt != "auto") else auto_classify_document(combined_text or p0.get("full_text", ""), "auto")
-                # Keep 100% Gemini-extracted structured fields intact (do NOT overwrite with local regex parser!)
+                # Keep 100% VLM-extracted structured fields intact (do NOT overwrite with local regex parser!)
             else:
                 resolved_doc_type = auto_classify_document(combined_text or p0.get("full_text", ""), "auto")
                 if resolved_doc_type != "general" and not p0.get("structured", {}).get("template_name"):
@@ -991,6 +1062,11 @@ def _process_single_file_bytes(
                         p["full_text"], p["structured"], p["applied_learning"] = apply_approved_learning(
                             resolved_doc_type, p["full_text"], p["structured"]
                         )
+
+        # Enforce Per-Class / Pack License after Auto-Classification too (cannot bypass via doc_type='auto')
+        _post_ok, _post_err = check_class_pack_allowed(resolved_doc_type, allow_auto=False)
+        if not _post_ok:
+            raise HTTPException(status_code=402, detail=_post_err)
 
         # Multi-page document merge (e.g. 2-page Invoice where Header is on Page 1 and Subtotal/PPN/Grand Total are on Page 2!)
         if len(pages_output) > 1 and isinstance((p0.get("structured") or {}).get("fields"), dict):
@@ -1103,6 +1179,16 @@ def serve_admin_cms(subpath: str = "") -> FileResponse:
 @app.get("/api/health")
 def health_check() -> Dict[str, Any]:
     engines = list_available_engines()
+    lv_cfg = get_local_vision_status()
+    engines.append(
+        {
+            "key": "local_vision",
+            "name": f"Local Vision AI ({lv_cfg['model']})",
+            "available": bool(lv_cfg.get("ready")),
+            "mode": "offline-vlm",
+            "detail": lv_cfg.get("detail", ""),
+        }
+    )
     gem_cfg = get_gemini_config()
     if gem_cfg.get("ready"):
         engines.append(
@@ -1119,6 +1205,8 @@ def health_check() -> Dict[str, Any]:
         "status": "ok",
         "engine": engines[0]["name"] if engines else "PaddleOCR",
         "engines": engines,
+        "local_vision_ready": bool(lv_cfg.get("ready")),
+        "local_vision_model": lv_cfg.get("model", "qwen2.5vl:3b"),
         "gemini_ready": bool(gem_cfg.get("ready")),
         "gemini_model": gem_cfg.get("model", "gemini-2.5-flash"),
         "mode": "cpu-only / offline-ready",
@@ -1782,6 +1870,9 @@ async def run_batch_ocr(
     _lic_ok, _lic_err, _ = check_license_enforcement()
     if not _lic_ok:
         raise HTTPException(status_code=402, detail=_lic_err)
+    _pk_ok, _pk_err = check_class_pack_allowed(doc_type)
+    if not _pk_ok:
+        raise HTTPException(status_code=402, detail=_pk_err)
     if engine.strip().lower() == "hybrid":
         enforce_permission(auth, "can_use_hybrid", "Menggunakan Engine Hybrid")
     if not files:
@@ -3316,7 +3407,8 @@ def api_list_classes(
     active_only: bool = Query(True),
     _auth: AuthContext = Depends(get_current_auth),
 ) -> Dict[str, Any]:
-    return {"items": list_document_classes(active_only=active_only)}
+    raw_items = list_document_classes(active_only=active_only)
+    return {"items": filter_classes_by_license(raw_items, active_only=active_only)}
 
 
 @app.post("/api/admin/classes")
@@ -3326,6 +3418,10 @@ def api_upsert_class(
 ) -> Dict[str, Any]:
     if not payload.code.strip() or not payload.name.strip():
         raise HTTPException(status_code=400, detail="Kode dan nama class wajib diisi.")
+    if payload.is_active:
+        _cls_ok, _cls_err = check_class_pack_allowed(payload.code, allow_auto=False)
+        if not _cls_ok:
+            raise HTTPException(status_code=402, detail=_cls_err)
     row = upsert_document_class(
         code=payload.code,
         name=payload.name,
@@ -4061,6 +4157,9 @@ async def api_run_ocr_async(
     _lic_ok, _lic_err, _ = check_license_enforcement()
     if not _lic_ok:
         raise HTTPException(status_code=402, detail=_lic_err)
+    _pk_ok, _pk_err = check_class_pack_allowed(doc_type)
+    if not _pk_ok:
+        raise HTTPException(status_code=402, detail=_pk_err)
     filename = file.filename or "document"
     raw_bytes = await file.read()
     if not raw_bytes:
@@ -4347,6 +4446,11 @@ def api_admin_license_enforcement(
     payload: LicenseEnforcementRequest,
     admin: AuthContext = Depends(require_admin),
 ) -> Dict[str, Any]:
+    if is_enforcement_locked_by_env() and not payload.enforce_strict:
+        raise HTTPException(
+            status_code=403,
+            detail="Mode Hard Enforcement dikunci oleh konfigurasi server klien (OCR_DEPLOYMENT_ROLE=client / OCR_LICENSE_ENFORCE=true).",
+        )
     save_system_settings(
         {"license_enforce_strict": "true" if payload.enforce_strict else "false"},
         updated_by=admin.actor,
@@ -4383,6 +4487,11 @@ def api_admin_export_class_pack(
     payload: ExportClassPackRequest,
     admin: AuthContext = Depends(require_admin),
 ) -> Dict[str, Any]:
+    if get_deployment_role() == "client":
+        raise HTTPException(
+            status_code=403,
+            detail="Fitur Export Pre-Trained Master Pack hanya tersedia di CMS Vendor (dinonaktifkan pada server klien).",
+        )
     bundle = export_pretrained_class_pack(
         pack_name=payload.pack_name,
         class_codes=payload.class_codes,

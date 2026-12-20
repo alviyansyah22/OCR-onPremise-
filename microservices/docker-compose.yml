@@ -4,9 +4,9 @@ services:
     container_name: ocr-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${PGDATABASE:-OCR_Onpremises_db}
-      POSTGRES_USER: ${PGUSER:-postgres}
-      POSTGRES_PASSWORD: ${PGPASSWORD:-ChangeMeStrongPass2026!}
+      POSTGRES_DB: "${PGDATABASE:-OCR_Onpremises_db}"
+      POSTGRES_USER: "${PGUSER:-postgres}"
+      POSTGRES_PASSWORD: "${PGPASSWORD:-ChangeMeStrongPass2026!}"
     volumes:
       - ocr_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -25,8 +25,9 @@ services:
     container_name: ocr-engine-1
     restart: unless-stopped
     environment:
-      INTERNAL_OCR_TOKEN: ${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}
-      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
+      INTERNAL_OCR_TOKEN: "${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}"
+      OCR_DEFAULT_ENGINE: "${OCR_DEFAULT_ENGINE:-hybrid}"
+      OMP_NUM_THREADS: "${OMP_NUM_THREADS:-4}"
     volumes:
       - ../models:/app/models:ro
     expose:
@@ -40,16 +41,33 @@ services:
     image: ocr-onpremise/ocr-engine:latest
     container_name: ocr-engine-2
     restart: unless-stopped
-    profiles: ["scale"]
     environment:
-      INTERNAL_OCR_TOKEN: ${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}
-      OMP_NUM_THREADS: ${OMP_NUM_THREADS:-4}
+      INTERNAL_OCR_TOKEN: "${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}"
+      OCR_DEFAULT_ENGINE: "${OCR_DEFAULT_ENGINE:-hybrid}"
+      OMP_NUM_THREADS: "${OMP_NUM_THREADS:-4}"
     volumes:
       - ../models:/app/models:ro
     expose:
       - "8012"
     ports:
       - "${OCR_ENGINE_2_PORT:-8013}:8012"
+    networks:
+      - ocr_net
+
+  ocr-engine-3:
+    image: ocr-onpremise/ocr-engine:latest
+    container_name: ocr-engine-3
+    restart: unless-stopped
+    environment:
+      INTERNAL_OCR_TOKEN: "${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}"
+      OCR_DEFAULT_ENGINE: "${OCR_DEFAULT_ENGINE:-hybrid}"
+      OMP_NUM_THREADS: "${OMP_NUM_THREADS:-4}"
+    volumes:
+      - ../models:/app/models:ro
+    expose:
+      - "8012"
+    ports:
+      - "${OCR_ENGINE_3_PORT:-8014}:8012"
     networks:
       - ocr_net
 
@@ -65,17 +83,24 @@ services:
         condition: service_healthy
       ocr-engine-1:
         condition: service_started
+      ocr-engine-2:
+        condition: service_started
+      ocr-engine-3:
+        condition: service_started
     environment:
       PGHOST: postgres
-      PGPORT: 5432
-      PGDATABASE: ${PGDATABASE:-OCR_Onpremises_db}
-      PGUSER: ${PGUSER:-postgres}
-      PGPASSWORD: ${PGPASSWORD:-ChangeMeStrongPass2026!}
-      OCR_ADMIN_USERNAME: ${OCR_ADMIN_USERNAME:-admin}
-      OCR_ADMIN_PASSWORD: ${OCR_ADMIN_PASSWORD:-Admin@1234}
-      OCR_SECRET_KEY: ${OCR_SECRET_KEY:-change-this-64-char-random-secret-key-in-production}
-      OCR_ENGINE_URLS: ${OCR_ENGINE_URLS:-http://ocr-engine-1:8012}
-      INTERNAL_OCR_TOKEN: ${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}
+      PGPORT: "5432"
+      PGDATABASE: "${PGDATABASE:-OCR_Onpremises_db}"
+      PGUSER: "${PGUSER:-postgres}"
+      PGPASSWORD: "${PGPASSWORD:-ChangeMeStrongPass2026!}"
+      OCR_ADMIN_USERNAME: "${OCR_ADMIN_USERNAME:-admin}"
+      OCR_ADMIN_PASSWORD: "${OCR_ADMIN_PASSWORD:-Admin@1234}"
+      OCR_SECRET_KEY: "${OCR_SECRET_KEY:-change-this-64-char-random-secret-key-in-production}"
+      OCR_DEPLOYMENT_ROLE: "${OCR_DEPLOYMENT_ROLE:-client}"
+      OCR_LICENSE_ENFORCE: "${OCR_LICENSE_ENFORCE:-true}"
+      OCR_ENGINE_URLS: "${OCR_ENGINE_URLS:-http://ocr-engine-1:8012,http://ocr-engine-2:8012,http://ocr-engine-3:8012}"
+      OCR_DEFAULT_ENGINE: "${OCR_DEFAULT_ENGINE:-hybrid}"
+      INTERNAL_OCR_TOKEN: "${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}"
     volumes:
       - ocr_storage:/app/storage
     expose:
@@ -95,16 +120,16 @@ services:
     depends_on:
       - backend-core
     environment:
-      BACKEND_API_URL: ${BACKEND_API_URL:-http://backend-core:8010}
-      INTERNAL_OCR_TOKEN: ${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}
+      BACKEND_API_URL: "${BACKEND_API_URL:-http://backend-core:8010}"
+      INTERNAL_OCR_TOKEN: "${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}"
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     networks:
       - ocr_net
 
 volumes:
-  ocr_pgdata:
-  ocr_storage:
+  ocr_pgdata: {}
+  ocr_storage: {}
 
 networks:
   ocr_net:

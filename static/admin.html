@@ -1203,22 +1203,6 @@
             <h2 class="panel-title">Webhooks &amp; Integrasi Otomatis (ERP / Laravel / Odoo / n8n)</h2>
             <p class="subtitle">Kirim JSON hasil OCR secara otomatis ke sistem eksternal saat dokumen selesai diproses (<code>ocr.completed</code>) atau selesai diverifikasi Admin (<code>document.verified</code>).</p>
 
-            <!-- Smart IDP: Kesehatan Akurasi, Deteksi Konflik & Simulasi Aturan -->
-            <div style="margin-top:12px;padding:12px;border-radius:11px;border:1px solid #e0e7ff;background:#f8fafc;">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                <strong style="font-size:12.5px;color:#312e81;">🩺 Kesehatan Akurasi per Class &amp; Deteksi Konflik Aturan</strong>
-                <span id="learningConflictBadge" class="badge badge-ok" style="font-size:11px;">Memeriksa...</span>
-              </div>
-              <div id="learningConflictsBox" class="hidden" style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;font-size:11.5px;color:#991b1b;"></div>
-              <div id="learningClassHealthGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:8px;margin-bottom:10px;"></div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding-top:8px;border-top:1px dashed #cbd5e1;">
-                <span style="font-size:11.5px;font-weight:700;color:#475569;">🧪 Simulasi Aturan:</span>
-                <input id="simLearnValInput" type="text" placeholder="Ketik teks contoh OCR (mis. PT MAJU JAYA)" style="flex:1;min-width:200px;padding:6px 9px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;" />
-                <button id="runSimLearnBtn" type="button" class="btn btn-outline btn-xs">Jalankan Simulasi</button>
-                <span id="simLearnOut" style="font-size:12px;font-weight:600;color:#0f766e;"></span>
-              </div>
-            </div>
-
             <div class="cms-form-card mt-md">
               <div class="settings-grid">
                 <div class="input-group">
@@ -1605,7 +1589,7 @@
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center;">
               <input id="licKeyInput" type="text" placeholder="Tempel License Key resmi (format: OCR2.<payload>.<ed25519_sig>)..." style="flex:1;min-width:260px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:9px;font-family:var(--font-mono);font-size:12px;" />
               <button id="activateLicBtn" class="btn btn-primary btn-sm">✅ Aktivasi Lisensi</button>
-              <label class="perm-check" style="padding:6px 10px;margin:0;"><input id="licEnforceToggle" type="checkbox" /><span><strong>🛡️ Hard Enforcement</strong> (Blokir OCR jika expired/over-kuota)</span></label>
+              <label id="licEnforceWrap" class="perm-check" style="padding:6px 10px;margin:0;"><input id="licEnforceToggle" type="checkbox" /><span><strong>🛡️ Hard Enforcement</strong> (Blokir OCR jika expired/over-kuota)</span></label>
             </div>
           </div>
 
@@ -1618,7 +1602,7 @@
               </div>
             </div>
             <div class="dash-grid-2 mt-md">
-              <div style="padding:12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
+              <div id="packExportVendorCard" style="padding:12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
                 <div style="font-size:12.5px;font-weight:800;color:#0f172a;margin-bottom:8px;">📤 Export Pack dari Laptop Master Anda</div>
                 <div class="input-group" style="margin-bottom:8px;">
                   <label>Nama Pre-Trained Pack</label>
@@ -1878,7 +1862,7 @@
   </div>
 
   <div id="globalToast" class="global-toast hidden"></div>
-  <script src="/static/admin.js?v=20261218a"></script>
+  <script src="/static/admin.js?v=20261220a"></script>
   <script src="/static/help.js?v=20261218a"></script>
 </body>
 </html>

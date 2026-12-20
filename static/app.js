@@ -140,7 +140,7 @@
   let maxFileSizeMb = 100;
   let uploadMode = "single"; // single | batch
   let selectedFiles = [];
-  let selectedEngine = "paddleocr";
+  let selectedEngine = "hybrid";
   let selectedDocType = "general";
   let lastResult = null;
   let lastBatchId = null;
@@ -229,6 +229,16 @@
       if (suryaChip && surya) {
         suryaChip.disabled = !surya.available;
         if (suryaDesc) suryaDesc.textContent = surya.available ? "VLM Lokal (ideal GPU)" : "Belum terpasang";
+      }
+      const lvChip = document.getElementById("localVisionChip");
+      const lvDesc = document.getElementById("localVisionChipDesc");
+      if (lvChip) {
+        lvChip.disabled = !data.local_vision_ready;
+        if (lvDesc) {
+          lvDesc.textContent = data.local_vision_ready
+            ? `Model ${data.local_vision_model || "qwen2.5vl:3b"} • Seperti Gemini 100% lokal (auto-unload RAM)`
+            : `Model ${data.local_vision_model || "qwen2.5vl:3b"} sedang disiapkan / belum terunduh`;
+        }
       }
       const gemChip = document.getElementById("geminiChip");
       const gemDesc = document.getElementById("geminiChipDesc");

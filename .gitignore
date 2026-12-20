@@ -17,5 +17,8 @@ loadbalancer/results/
 *.pem
 *private*.key
 scripts/generate_license.py
+vendor_portal/
+_tmp_*
+*.db
 ~$*.docx
 ~$*.xlsx

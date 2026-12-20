@@ -318,6 +318,15 @@ def detect_field_character_anomalies(
         ftype = schema_types.get(k, "")
         reasons: List[str] = []
 
+        # 0. ICAO MRZ lines legitimately use '<' as filler characters — only flag non-MRZ chars
+        if k in ("mrz_line_1", "mrz_line_2"):
+            bad_mrz = sorted(set(re.findall(r"[^A-Z0-9<]", val.upper())))
+            if bad_mrz:
+                reasons.append(f'karakter MRZ tidak valid "{"".join(bad_mrz[:4])}"')
+            if reasons:
+                anomalies[raw_k] = f'Anomali karakter: {"; ".join(reasons)} — harap periksa!'
+            continue
+
         # 1. Pure digit ID fields (NIK, No KK, Kode Pos, Tahun)
         if k in _PURE_DIGIT_ID_KEYS:
             bad = sorted(set(re.findall(r"[^\d\s\-\.]", val)))
@@ -418,21 +427,24 @@ def apply_class_schema_and_validate(
         )
 
         # Stage 3: Optional 100% Offline Local LLM Fallback (Ollama / llama.cpp on localhost/LAN)
+        # Never double-run when already extracted by Gemini Vision or Local Vision AI!
+        already_llm_source = str(updated.get("source") or "") in ("gemini_vision_full", "local_vision_offline")
         try:
             sys_cfg = get_system_settings()
         except Exception:
             sys_cfg = {}
 
-        if sys_cfg.get("llm_fallback_enabled"):
-            missing_req = any(
-                f.get("required") and not str(fields.get(f.get("name", "")) or "").strip()
-                for f in schema
+        if sys_cfg.get("llm_fallback_enabled") and not already_llm_source:
+            missing_req_count = sum(
+                1 for f in schema
+                if f.get("required") and not str(fields.get(f.get("name", "")) or "").strip()
             )
             math_bad = bool((updated.get("math_check") or {}).get("checked")) and not bool(
                 (updated.get("math_check") or {}).get("verified", True)
             )
             trigger_mode = sys_cfg.get("llm_trigger_mode", "fallback")
-            if trigger_mode == "always" or missing_req or math_bad:
+            # In fallback mode, only invoke CPU LLM if >= 2 required fields are missing or invoice math failed
+            if trigger_mode == "always" or missing_req_count >= 2 or math_bad:
                 llm_updates, llm_meta = extract_fields_with_local_llm(
                     full_text=full_text,
                     doc_type=cls["code"],
@@ -440,7 +452,7 @@ def apply_class_schema_and_validate(
                     existing_fields=fields,
                     endpoint_url=sys_cfg.get("llm_endpoint_url", "http://127.0.0.1:11434"),
                     model_name=sys_cfg.get("llm_model_name", "qwen2.5:3b"),
-                    timeout_sec=int(sys_cfg.get("llm_timeout_seconds", 25)),
+                    timeout_sec=min(12, int(sys_cfg.get("llm_timeout_seconds", 12))),
                 )
                 for k, v in llm_updates.items():
                     if not str(fields.get(k) or "").strip() or trigger_mode == "always":

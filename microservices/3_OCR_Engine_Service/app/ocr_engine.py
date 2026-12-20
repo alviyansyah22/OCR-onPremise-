@@ -59,7 +59,9 @@ class PaddleOCREngine:
 
         params: Dict[str, Any] = {
             "Global.use_det": True,
-            "Global.use_cls": True,
+            # Disable per-line 180-deg cls classifier: full-page auto_orient already handles rotation,
+            # and Chinese-trained cls_mobile frequently mis-flips OCR-A e-KTP NIK digits upside-down!
+            "Global.use_cls": False,
             "Global.use_rec": True,
         }
         if CPU_THREADS > 0:
@@ -297,6 +299,14 @@ class SuryaOCREngine:
         surya_dir.mkdir(parents=True, exist_ok=True)
         os.environ["HF_HOME"] = str(hf_dir)
         os.environ["XDG_CACHE_HOME"] = str(surya_dir)
+        # Auto-wire bundled llama-server binary on Drive D if LLAMA_CPP_BINARY is not set
+        if not os.environ.get("LLAMA_CPP_BINARY"):
+            local_llama = surya_dir / "llama_cpp" / ("llama-server.exe" if os.name == "nt" else "llama-server")
+            if local_llama.is_file():
+                os.environ["LLAMA_CPP_BINARY"] = str(local_llama)
+        from surya.settings import settings as surya_settings
+        if os.environ.get("LLAMA_CPP_BINARY") and hasattr(surya_settings, "LLAMA_CPP_BINARY"):
+            surya_settings.LLAMA_CPP_BINARY = os.environ["LLAMA_CPP_BINARY"]
         from surya import RecognitionPredictor
 
         self._predictor = RecognitionPredictor()

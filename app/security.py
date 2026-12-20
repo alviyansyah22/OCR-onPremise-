@@ -237,20 +237,24 @@ def validate_file_magic_bytes(filename: str, raw_bytes: bytes) -> None:
         raise ValueError("File terlalu kecil atau rusak (signature tidak valid).")
 
     head = raw_bytes[:16]
+    is_valid_image_magic = (
+        head.startswith(b"\xff\xd8\xff")
+        or head.startswith(b"\x89PNG\r\n\x1a\n")
+        or (head[:4] == b"RIFF" and head[8:12] == b"WEBP")
+        or head.startswith(b"BM")
+        or head.startswith(b"II*\x00")
+        or head.startswith(b"MM\x00*")
+        or head.startswith(b"GIF87a")
+        or head.startswith(b"GIF89a")
+    )
     valid = False
     if ext == ".pdf":
         # Allow optional leading UTF-8 BOM or whitespace before %PDF-
         valid = b"%PDF-" in raw_bytes[:1024]
-    elif ext in (".jpg", ".jpeg"):
-        valid = head.startswith(b"\xff\xd8\xff")
-    elif ext == ".png":
-        valid = head.startswith(b"\x89PNG\r\n\x1a\n")
-    elif ext == ".webp":
-        valid = head[:4] == b"RIFF" and head[8:12] == b"WEBP"
-    elif ext == ".bmp":
-        valid = head.startswith(b"BM")
-    elif ext in (".tif", ".tiff"):
-        valid = head.startswith(b"II*\x00") or head.startswith(b"MM\x00*")
+    elif ext in (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"):
+        # Allow cross-image mismatch (e.g. WhatsApp/web PNG or WEBP saved with .jpg extension)
+        # while STILL strictly blocking non-image files (.exe, .html, .php, .zip, etc.)!
+        valid = is_valid_image_magic
     else:
         raise ValueError(f"Ekstensi file '{ext}' tidak diizinkan.")
 
