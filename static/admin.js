@@ -3652,7 +3652,7 @@
       if (!Array.isArray(d.column_mapping)) d.column_mapping = [];
       const card = document.createElement("div");
       card.style.cssText = "padding:12px 14px;border:1px solid #cbd5e1;border-radius:11px;background:#fff;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-xs);";
-      const icon = d.type === "sql" ? "🗄️ SQL Database" : d.type === "folder" ? "📂 Folder / NAS" : "🌐 REST API / Webhook";
+      const icon = d.type === "sql" ? "🗄️ SQL Database" : d.type === "folder" ? "📂 Folder / NAS" : d.type === "dms" ? "🗂️ Enterprise DMS" : "🌐 REST API / Webhook";
 
       let fieldsHtml = "";
       if (d.type === "sql") {
@@ -3736,6 +3736,22 @@
               </div>
             </div>
             <div class="wf-map-list" style="display:flex;flex-direction:column;gap:6px;">${mappingRowsHtml}</div>
+          </div>
+        `;
+      } else if (d.type === "dms") {
+        fieldsHtml = `
+          <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:8px;align-items:end;padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;">
+            <div>
+              <label style="font-size:11px;font-weight:700;color:#475569;display:block;margin-bottom:3px;">Nilai Status Selesai di DMS</label>
+              <input type="text" class="wf-dest-dms-done" value="${escapeHtml(d.done_value || "Done")}" placeholder="Done" style="width:100%;padding:6px 8px;border:1px solid #cbd5e1;border-radius:7px;font-size:12px;" />
+            </div>
+            <label class="check-item" style="font-size:12px;padding-bottom:6px;">
+              <input type="checkbox" class="wf-dest-dms-pdf" ${d.upload_searchable_pdf !== false ? "checked" : ""} />
+              <span>Upload Searchable PDF ke DMS</span>
+            </label>
+            <div style="grid-column:1/-1;font-size:11.5px;color:#475569;">
+              Menggunakan koneksi Server DMS &amp; Pemetaan Metadata yang dikonfigurasi di menu <strong>Enterprise &amp; Lisensi → Enterprise DMS Connector</strong>. Saat dokumen disetujui, metadata hasil koreksi &amp; status selesai otomatis dikirim balik ke DMS.
+            </div>
           </div>
         `;
       } else if (d.type === "folder") {
@@ -3906,6 +3922,8 @@
       card.querySelector(".wf-dest-bpass")?.addEventListener("input", (e) => { editingWorkflowDestinations[idx].auth_password = e.target.value; });
       card.querySelector(".wf-dest-xhdrs")?.addEventListener("input", (e) => { editingWorkflowDestinations[idx].custom_headers_json = e.target.value; });
       card.querySelector(".wf-dest-tpl")?.addEventListener("input", (e) => { editingWorkflowDestinations[idx].payload_template = e.target.value; });
+      card.querySelector(".wf-dest-dms-done")?.addEventListener("input", (e) => { editingWorkflowDestinations[idx].done_value = e.target.value; });
+      card.querySelector(".wf-dest-dms-pdf")?.addEventListener("change", (e) => { editingWorkflowDestinations[idx].upload_searchable_pdf = e.target.checked; });
 
       // SQL Column Mapping row listeners
       card.querySelectorAll(".wf-map-row").forEach((mr) => {
@@ -4042,6 +4060,15 @@
           subfolder_pattern: "{doc_type}/{year}/{month}",
           conflict_policy: "overwrite",
           filename_pattern: "",
+        });
+      } else if (t === "dms") {
+        editingWorkflowDestinations.push({
+          type: "dms",
+          name: "Enterprise DMS Auto-Sync (Push Back)",
+          enabled: true,
+          mask_pii: false,
+          done_value: "Done",
+          upload_searchable_pdf: true,
         });
       } else {
         editingWorkflowDestinations.push({
@@ -4481,16 +4508,18 @@
   let currentMachineId = "";
   async function loadEnterpriseHub() {
     try {
-      const [licRes, imapRes, ldapRes, clsRes] = await Promise.all([
+      const [licRes, imapRes, ldapRes, clsRes, dmsRes] = await Promise.all([
         apiFetch("/api/admin/license/status"),
         apiFetch("/api/admin/imap/status"),
         apiFetch("/api/admin/ldap/config"),
         apiFetch("/api/classes?active_only=false"),
+        apiFetch("/api/admin/dms/status"),
       ]);
       const lic = await licRes.json();
       const imap = await imapRes.json();
       const ldap = await ldapRes.json();
       const clsData = await clsRes.json();
+      const dms = dmsRes.ok ? await dmsRes.json() : {};
 
       currentMachineId = lic.machine_id || "";
       const licBadge = document.getElementById("licStatusBadge");
@@ -4553,6 +4582,8 @@
       const packClsEl = document.getElementById("packClassCheckList");
       if (packClsEl) {
         const items = clsData.items || [];
+        window.__ocrClassCatalog = items;
+        if (typeof populateDmsClassAndFieldDropdowns === "function") populateDmsClassAndFieldDropdowns(items);
         packClsEl.innerHTML = items.length
           ? items.map((c) => `
               <label class="check-item" style="font-size:11.5px;padding:4px 8px;border:1px solid #cbd5e1;border-radius:7px;background:#f8fafc;cursor:pointer;">
@@ -4582,6 +4613,53 @@
       setVal("ldapBindTpl", ldap.ldap_user_dn_template || "{username}@corp.local");
       setVal("ldapDefRole", ldap.ldap_default_role || "operator");
       setVal("ldapDefDept", ldap.ldap_default_department || "Umum");
+
+      // Enterprise DMS / ECM Auto-Sync Connector
+      setChk("dmsEnabled", dms.enabled);
+      setVal("dmsProvider", dms.provider || "mfiles_rest");
+      setVal("dmsBaseUrl", dms.base_url);
+      setVal("dmsRepositoryId", dms.repository_id);
+      setVal("dmsUser", dms.username);
+      setVal("dmsEngine", dms.engine || "hybrid");
+      setVal("dmsDocType", dms.doc_type || "auto");
+      setVal("dmsPollSec", dms.poll_seconds || 30);
+      setChk("dmsVerifySsl", dms.verify_ssl);
+      setChk("dmsUploadPdf", dms.upload_searchable_pdf);
+      setVal("dmsStatusMode", dms.status_mode || "lookup");
+      setVal("dmsSearchPropId", dms.search_property_id || "1099");
+      setVal("dmsSearchVal", dms.search_value || "2");
+      setVal("dmsInProgressVal", dms.in_progress_value || "");
+      setVal("dmsDoneVal", dms.done_value || "1");
+      setVal("dmsWfStateDoneId", dms.workflow_state_done_id || "");
+      if (typeof syncDmsStatusModeUi === "function") syncDmsStatusModeUi();
+      setVal("dmsFieldMapping", dms.field_mapping_json || "{}");
+      if (typeof renderDmsMappingTable === "function") renderDmsMappingTable();
+
+      const dmsBadge = document.getElementById("dmsStatusBadge");
+      if (dmsBadge) {
+        dmsBadge.className = `badge ${dms.enabled ? "badge-ok" : ""}`;
+        dmsBadge.textContent = dms.enabled ? "🟢 Aktif (Auto-Sync)" : "⚪ Nonaktif";
+      }
+      const kpiSynced = document.getElementById("dmsKpiSynced");
+      if (kpiSynced) kpiSynced.textContent = String(dms.total_objects_processed || 0);
+      const kpiFailed = document.getElementById("dmsKpiFailed");
+      if (kpiFailed) kpiFailed.textContent = String(dms.total_objects_failed || 0);
+      const kpiPoll = document.getElementById("dmsKpiLastPoll");
+      if (kpiPoll) {
+        kpiPoll.textContent = dms.last_poll_at ? new Date(dms.last_poll_at).toLocaleString("id-ID") : "Belum pernah";
+      }
+      const dmsBox = document.getElementById("dmsStatusBox");
+      if (dmsBox) {
+        if (dms.last_error) {
+          dmsBox.classList.remove("hidden");
+          dmsBox.style.background = "#fef2f2";
+          dmsBox.style.border = "1px solid #fecaca";
+          dmsBox.style.color = "#991b1b";
+          dmsBox.innerHTML = `<strong>⚠️ Peringatan Sinkronisasi Terakhir:</strong> ${escapeHtml(dms.last_error)}`;
+        } else {
+          dmsBox.classList.add("hidden");
+        }
+      }
     } catch (err) {
       showToast(err.message || "Gagal memuat Enterprise Hub.", "error");
     }
@@ -4670,6 +4748,407 @@
     const res = await apiFetch("/api/admin/ldap/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(readLdapForm()) });
     const d = await res.json();
     showToast(d.detail || (d.ok ? "Koneksi LDAP sukses" : "Koneksi LDAP gagal"), d.ok ? "success" : "error", 4500);
+  });
+
+  let activeDmsMapClass = "ktp";
+  let lastFocusedDmsPropInput = null;
+  const DMS_FALLBACK_FIELDS = {
+    ktp: ["nik", "nama", "tempat_lahir", "tanggal_lahir", "jenis_kelamin", "alamat", "rt_rw", "kel_desa", "kecamatan", "agama", "status_perkawinan", "pekerjaan"],
+    npwp: ["no_npwp", "nama_wajib_pajak", "nik", "alamat", "kpp"],
+    kk: ["no_kk", "nama_kepala_keluarga", "alamat", "rt_rw", "desa_kelurahan", "kecamatan", "kabupaten_kota", "provinsi"],
+    paspor: ["no_paspor", "nama_lengkap", "kewarganegaraan", "tanggal_lahir", "tempat_lahir", "jenis_kelamin", "tanggal_pengeluaran", "tanggal_habis_berlaku", "kantor_penerbit"],
+    invoice: ["invoice_number", "merchant_or_header", "date", "due_date", "subtotal", "tax", "total", "currency"],
+    faktur_pajak: ["nomor_faktur", "tanggal_faktur", "nama_pkp", "npwp_pkp", "nama_pembeli", "npwp_pembeli", "dpp", "ppn", "total"],
+    stnk: ["nomor_registrasi", "nama_pemilik", "alamat", "merk", "tipe", "tahun_pembuatan", "nomor_rangka", "nomor_mesin", "berlaku_sampai"],
+    kontrak: ["nomor_kontrak", "judul_kontrak", "tanggal_kontrak", "pihak_pertama", "pihak_kedua", "nilai_kontrak", "jangka_waktu"],
+    "*": ["invoice_number", "merchant_or_header", "total", "date", "nik", "nama", "alamat", "no_npwp", "no_kk", "no_paspor"],
+  };
+
+  function getDmsClassList() {
+    const catalog = Array.isArray(window.__ocrClassCatalog) && window.__ocrClassCatalog.length
+      ? window.__ocrClassCatalog.map((c) => {
+          const rawSchema = Array.isArray(c.metadata_schema) && c.metadata_schema.length
+            ? c.metadata_schema
+            : (Array.isArray(c.fields) ? c.fields : []);
+          const fields = rawSchema
+            .map((f) => typeof f === "string"
+              ? { key: f, label: f.replace(/_/g, " ") }
+              : { key: String(f.name || f.key || "").trim(), label: String(f.label || f.name || f.key || "").trim() })
+            .filter((f) => f.key);
+          return {
+            code: c.code,
+            name: c.name || c.code.toUpperCase(),
+            icon: c.icon || "📄",
+            fields,
+          };
+        })
+      : [
+          { code: "ktp", name: "KTP / e-KTP", icon: "🪪", fields: DMS_FALLBACK_FIELDS.ktp.map((k) => ({ key: k, label: k.replace(/_/g, " ") })) },
+          { code: "npwp", name: "NPWP", icon: "💳", fields: DMS_FALLBACK_FIELDS.npwp.map((k) => ({ key: k, label: k.replace(/_/g, " ") })) },
+          { code: "kk", name: "Kartu Keluarga", icon: "👨‍👩‍👧", fields: DMS_FALLBACK_FIELDS.kk.map((k) => ({ key: k, label: k.replace(/_/g, " ") })) },
+          { code: "paspor", name: "Paspor", icon: "🛂", fields: DMS_FALLBACK_FIELDS.paspor.map((k) => ({ key: k, label: k.replace(/_/g, " ") })) },
+          { code: "invoice", name: "Invoice", icon: "🧾", fields: DMS_FALLBACK_FIELDS.invoice.map((k) => ({ key: k, label: k.replace(/_/g, " ") })) },
+        ];
+    return [...catalog, { code: "*", name: "Default / Semua Dokumen", icon: "🌐", fields: DMS_FALLBACK_FIELDS["*"].map((k) => ({ key: k, label: k.replace(/_/g, " ") })) }];
+  }
+
+  function parseDmsMappingObj() {
+    try {
+      const parsed = JSON.parse((document.getElementById("dmsFieldMapping")?.value || "{}").trim() || "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  function saveDmsMappingObj(obj, rerenderAll = true) {
+    const el = document.getElementById("dmsFieldMapping");
+    if (el) el.value = JSON.stringify(obj, null, 2);
+    if (rerenderAll) renderDmsMappingTable();
+    else renderDmsClassSidebar();
+  }
+  function populateDmsClassAndFieldDropdowns() {
+    const classes = getDmsClassList();
+    if (!classes.some((c) => c.code === activeDmsMapClass) && classes.length) {
+      activeDmsMapClass = classes[0].code;
+    }
+    renderDmsMappingTable();
+  }
+
+  function renderDmsClassSidebar() {
+    const listEl = document.getElementById("dmsMapClassList");
+    if (!listEl) return;
+    const q = (document.getElementById("dmsMapClassSearch")?.value || "").trim().toLowerCase();
+    const mapping = parseDmsMappingObj();
+    const classes = getDmsClassList().filter((c) => !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q));
+    listEl.innerHTML = classes.map((c) => {
+      const mappedCount = mapping[c.code] && typeof mapping[c.code] === "object" ? Object.keys(mapping[c.code]).length : 0;
+      const isActive = c.code === activeDmsMapClass;
+      return `
+        <button type="button" class="dms-cls-item" data-cls="${escapeHtml(c.code)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:8px 10px;border-radius:8px;border:1px solid ${isActive ? "#3b82f6" : "transparent"};background:${isActive ? "#eff6ff" : "#ffffff"};color:${isActive ? "#1d4ed8" : "#334155"};font-weight:${isActive ? "700" : "500"};font-size:12.5px;cursor:pointer;transition:all .12s;">
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(c.icon)} ${escapeHtml(c.name)}</span>
+          <span class="badge" style="font-size:10.5px;min-width:22px;text-align:center;background:${mappedCount > 0 ? "#dcfce7" : "#f1f5f9"};color:${mappedCount > 0 ? "#166534" : "#64748b"};">${mappedCount}</span>
+        </button>
+      `;
+    }).join("") || `<div class="muted" style="padding:12px;font-size:12px;text-align:center;">Tidak ditemukan.</div>`;
+
+    listEl.querySelectorAll(".dms-cls-item").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeDmsMapClass = btn.getAttribute("data-cls") || "ktp";
+        renderDmsMappingTable();
+      });
+    });
+  }
+
+  function renderDmsMappingTable() {
+    renderDmsClassSidebar();
+    const tbody = document.getElementById("dmsMapTableBody");
+    const titleEl = document.getElementById("dmsSelectedClassTitle");
+    const subEl = document.getElementById("dmsSelectedClassSub");
+    if (!tbody) return;
+
+    const classes = getDmsClassList();
+    const clsObj = classes.find((c) => c.code === activeDmsMapClass) || classes[0];
+    if (!clsObj) return;
+    activeDmsMapClass = clsObj.code;
+
+    const mapping = parseDmsMappingObj();
+    const clsMap = (mapping[clsObj.code] && typeof mapping[clsObj.code] === "object") ? mapping[clsObj.code] : {};
+    const baseFieldObjs = clsObj.fields.length
+      ? clsObj.fields
+      : (DMS_FALLBACK_FIELDS[clsObj.code] || DMS_FALLBACK_FIELDS["*"]).map((k) => ({ key: k, label: k.replace(/_/g, " ") }));
+    const labelByKey = {};
+    baseFieldObjs.forEach((f) => { labelByKey[f.key] = f.label || f.key; });
+    const allFields = Array.from(new Set([...baseFieldObjs.map((f) => f.key), ...Object.keys(clsMap)]));
+    const mappedCount = Object.keys(clsMap).length;
+
+    if (titleEl) titleEl.textContent = `${clsObj.icon} ${clsObj.name} (${clsObj.code})`;
+    if (subEl) subEl.textContent = `${mappedCount} dari ${allFields.length} field metadata OCR dipetakan • Isi angka Property ID DMS pada baris yang diinginkan (kosong = tidak dikirim).`;
+
+    // Populate bottom "+ Tambah" dropdown with all OCR metadata fields from all classes + standard OCR attributes
+    const extraSel = document.getElementById("dmsCustomFieldSelect");
+    if (extraSel) {
+      const seen = new Set(allFields);
+      const extraOpts = [];
+      const stdMeta = [
+        { key: "filename", label: "Nama File Asli" },
+        { key: "doc_type", label: "Jenis Dokumen (Class)" },
+        { key: "avg_confidence", label: "Skor Akurasi OCR (%)" },
+        { key: "full_text", label: "Teks Lengkap OCR" },
+      ];
+      stdMeta.forEach((m) => { if (!seen.has(m.key)) { seen.add(m.key); extraOpts.push(m); } });
+      classes.forEach((c) => {
+        (c.fields || []).forEach((f) => {
+          if (!seen.has(f.key)) {
+            seen.add(f.key);
+            extraOpts.push({ key: f.key, label: `${f.label} (${c.name})` });
+          }
+        });
+      });
+      extraSel.innerHTML = `<option value="">+ Tambah field lain dari Metadata OCR...</option>`
+        + extraOpts.map((o) => `<option value="${escapeHtml(o.key)}">${escapeHtml(o.label)} — ${escapeHtml(o.key)}</option>`).join("")
+        + `<option value="__custom__">✏️ Ketik Kode Field Custom...</option>`;
+      const customInp = document.getElementById("dmsCustomFieldName");
+      if (customInp) { customInp.classList.add("hidden"); customInp.value = ""; }
+    }
+
+    tbody.innerHTML = allFields.map((fld) => {
+      const val = clsMap[fld] !== undefined ? String(clsMap[fld]) : "";
+      const isMapped = val !== "";
+      const niceLabel = labelByKey[fld] || fld.replace(/_/g, " ");
+      return `
+        <tr style="background:${isMapped ? "#f0fdf4" : "#ffffff"};">
+          <td>
+            <div style="font-weight:600;font-size:12.5px;color:#0f172a;">${escapeHtml(niceLabel)}</div>
+            <code style="font-size:11px;color:#64748b;">${escapeHtml(fld)}</code>
+          </td>
+          <td>
+            <input type="text" class="dms-inline-prop-input" data-field="${escapeHtml(fld)}" value="${escapeHtml(val)}" placeholder="Isi Property ID (mis. 1050)" style="width:100%;box-sizing:border-box;height:31px;font-size:12.5px;font-family:var(--font-mono);padding:0 9px;border:1px solid ${isMapped ? "#86efac" : "#cbd5e1"};border-radius:7px;background:#ffffff;" />
+          </td>
+          <td style="text-align:center;">
+            <span class="dms-row-status badge" style="font-size:10.5px;background:${isMapped ? "#dcfce7" : "#f1f5f9"};color:${isMapped ? "#166534" : "#64748b"};">${isMapped ? "✅ Aktif" : "— Skip"}</span>
+          </td>
+        </tr>
+      `;
+    }).join("");
+
+    tbody.querySelectorAll(".dms-inline-prop-input").forEach((inp) => {
+      inp.addEventListener("focus", () => { lastFocusedDmsPropInput = inp; });
+      inp.addEventListener("input", () => {
+        const fld = inp.getAttribute("data-field");
+        const raw = inp.value.trim();
+        const cur = parseDmsMappingObj();
+        if (!cur[activeDmsMapClass] || typeof cur[activeDmsMapClass] !== "object") cur[activeDmsMapClass] = {};
+        if (raw === "") {
+          delete cur[activeDmsMapClass][fld];
+          if (Object.keys(cur[activeDmsMapClass]).length === 0) delete cur[activeDmsMapClass];
+        } else {
+          cur[activeDmsMapClass][fld] = /^\d+$/.test(raw) ? Number(raw) : raw;
+        }
+        const tr = inp.closest("tr");
+        const st = tr?.querySelector(".dms-row-status");
+        const mapped = raw !== "";
+        if (tr) tr.style.background = mapped ? "#f0fdf4" : "#ffffff";
+        inp.style.borderColor = mapped ? "#86efac" : "#cbd5e1";
+        if (st) {
+          st.textContent = mapped ? "✅ Aktif" : "— Skip";
+          st.style.background = mapped ? "#dcfce7" : "#f1f5f9";
+          st.style.color = mapped ? "#166534" : "#64748b";
+        }
+        saveDmsMappingObj(cur, false);
+        const cnt = cur[activeDmsMapClass] ? Object.keys(cur[activeDmsMapClass]).length : 0;
+        if (subEl) subEl.textContent = `${cnt} dari ${allFields.length} field dipetakan • Isi angka Property ID DMS pada baris yang diinginkan (kosong = tidak dikirim).`;
+      });
+    });
+  }
+
+  document.getElementById("dmsMapClassSearch")?.addEventListener("input", renderDmsClassSidebar);
+  document.getElementById("clearDmsClassMapBtn")?.addEventListener("click", () => {
+    const cur = parseDmsMappingObj();
+    delete cur[activeDmsMapClass];
+    saveDmsMappingObj(cur, true);
+    showToast(`Mapping untuk ${activeDmsMapClass.toUpperCase()} direset.`, "info", 2500);
+  });
+  document.getElementById("dmsCustomFieldSelect")?.addEventListener("change", (e) => {
+    const customInp = document.getElementById("dmsCustomFieldName");
+    if (!customInp) return;
+    if (e.target.value === "__custom__") {
+      customInp.classList.remove("hidden");
+      customInp.focus();
+    } else {
+      customInp.classList.add("hidden");
+      customInp.value = "";
+    }
+  });
+  document.getElementById("addDmsMapRowBtn")?.addEventListener("click", () => {
+    const selVal = (document.getElementById("dmsCustomFieldSelect")?.value || "").trim();
+    const fld = selVal === "__custom__"
+      ? (document.getElementById("dmsCustomFieldName")?.value || "").trim()
+      : selVal;
+    const rawPid = (document.getElementById("dmsCustomPropId")?.value || "").trim();
+    if (!fld || !rawPid) {
+      showToast("Pilih field dari Metadata OCR dan isi Property / Field ID DMS terlebih dahulu.", "warn");
+      return;
+    }
+    const cur = parseDmsMappingObj();
+    if (!cur[activeDmsMapClass] || typeof cur[activeDmsMapClass] !== "object") cur[activeDmsMapClass] = {};
+    cur[activeDmsMapClass][fld] = /^\d+$/.test(rawPid) ? Number(rawPid) : rawPid;
+    saveDmsMappingObj(cur, true);
+    document.getElementById("dmsCustomFieldName").value = "";
+    document.getElementById("dmsCustomPropId").value = "";
+  });
+  document.getElementById("toggleDmsJsonBtn")?.addEventListener("click", () => {
+    const wrap = document.getElementById("dmsJsonEditorWrap");
+    if (!wrap) return;
+    wrap.classList.toggle("hidden");
+    if (wrap.classList.contains("hidden")) renderDmsMappingTable();
+  });
+  document.getElementById("dmsFieldMapping")?.addEventListener("blur", () => {
+    renderDmsMappingTable();
+  });
+  document.getElementById("toggleDmsPassBtn")?.addEventListener("click", () => {
+    const inp = document.getElementById("dmsPass");
+    if (!inp) return;
+    inp.type = inp.type === "password" ? "text" : "password";
+  });
+  renderDmsMappingTable();
+
+  function syncDmsStatusModeUi() {
+    const mode = (document.getElementById("dmsStatusMode")?.value || "lookup").trim();
+    const propGrp = document.getElementById("dmsSearchPropGroup");
+    const propLbl = document.getElementById("dmsSearchPropLabel");
+    const flowLbl = document.getElementById("dmsStatusFlowLabel");
+    const hint = document.getElementById("dmsStatusHint");
+    const sVal = document.getElementById("dmsSearchVal");
+    const ipVal = document.getElementById("dmsInProgressVal");
+    const dVal = document.getElementById("dmsDoneVal");
+    const wfGrp = document.getElementById("dmsWfStateDoneGroup");
+
+    if (mode === "workflow_state") {
+      if (propGrp) propGrp.style.opacity = "0.55";
+      if (propLbl) propLbl.textContent = "Property ID (Otomatis: 39 = Workflow State)";
+      if (flowLbl) flowLbl.textContent = "Alur State Workflow DMS (State ID Antrean → State ID Proses [opsional] → State ID Selesai)";
+      if (sVal) sVal.placeholder = "State ID Antrean (mis. 101)";
+      if (ipVal) ipVal.placeholder = "State ID Proses / Opsional (mis. 102)";
+      if (dVal) dVal.placeholder = "State ID Selesai (mis. 103)";
+      if (hint) hint.innerHTML = "Mode Workflow State: OCR otomatis mencari objek berdasarkan <strong>Workflow State ID (Property 39)</strong> dan memindahkannya ke State ID Selesai setelah OCR beres.";
+      if (wfGrp) wfGrp.classList.add("hidden");
+    } else if (mode === "text") {
+      if (propGrp) propGrp.style.opacity = "1";
+      if (propLbl) propLbl.textContent = "Property / Field ID Status (Teks)";
+      if (flowLbl) flowLbl.textContent = "Alur Perubahan Teks Status (Antrean → Sedang Proses [opsional] → Selesai)";
+      if (sVal) sVal.placeholder = "Mis. Pending";
+      if (ipVal) ipVal.placeholder = "Opsional (mis. Processing)";
+      if (dVal) dVal.placeholder = "Mis. Done";
+      if (hint) hint.innerHTML = "Mode Teks Biasa: cocok untuk field bertipe Text (DataType 1), mis. <code>Pending</code> → <code>Done</code>.";
+      if (wfGrp) wfGrp.classList.remove("hidden");
+    } else {
+      if (propGrp) propGrp.style.opacity = "1";
+      if (propLbl) propLbl.textContent = "Property ID Field Status (Dropdown / Value List)";
+      if (flowLbl) flowLbl.textContent = "Alur Perubahan ID Value List (ID Antrean → ID Sedang Proses [opsional] → ID Selesai)";
+      if (sVal) sVal.placeholder = "ID Antrean (mis. 2 = Waiting)";
+      if (ipVal) ipVal.placeholder = "ID Proses / Opsional (mis. 5 = In Progress)";
+      if (dVal) dVal.placeholder = "ID Selesai (mis. 1 = Process is Complete)";
+      if (hint) hint.innerHTML = "Mode Dropdown / Value List (DataType 9 Lookup): masukkan angka <strong>ID Item</strong> dari Value List DMS (contoh: <code>2</code> = Waiting, <code>5</code> = In Progress, <code>1</code> = Process is Complete).";
+      if (wfGrp) wfGrp.classList.remove("hidden");
+    }
+  }
+  document.getElementById("dmsStatusMode")?.addEventListener("change", syncDmsStatusModeUi);
+  syncDmsStatusModeUi();
+
+  function readDmsForm() {
+    return {
+      dms_enabled: Boolean(document.getElementById("dmsEnabled")?.checked),
+      dms_provider: document.getElementById("dmsProvider")?.value || "mfiles_rest",
+      dms_base_url: (document.getElementById("dmsBaseUrl")?.value || "").trim(),
+      dms_repository_id: (document.getElementById("dmsRepositoryId")?.value || "").trim(),
+      dms_username: (document.getElementById("dmsUser")?.value || "").trim(),
+      dms_password: document.getElementById("dmsPass")?.value || "",
+      dms_engine: document.getElementById("dmsEngine")?.value || "hybrid",
+      dms_doc_type: document.getElementById("dmsDocType")?.value || "auto",
+      dms_poll_seconds: Number(document.getElementById("dmsPollSec")?.value || 30),
+      dms_verify_ssl: Boolean(document.getElementById("dmsVerifySsl")?.checked),
+      dms_upload_searchable_pdf: Boolean(document.getElementById("dmsUploadPdf")?.checked),
+      dms_status_mode: document.getElementById("dmsStatusMode")?.value || "lookup",
+      dms_search_property_id: (document.getElementById("dmsSearchPropId")?.value || "1099").trim(),
+      dms_search_value: (document.getElementById("dmsSearchVal")?.value || "").trim(),
+      dms_in_progress_value: (document.getElementById("dmsInProgressVal")?.value || "").trim(),
+      dms_done_value: (document.getElementById("dmsDoneVal")?.value || "").trim(),
+      dms_workflow_state_done_id: (document.getElementById("dmsWfStateDoneId")?.value || "").trim(),
+      dms_field_mapping_json: (document.getElementById("dmsFieldMapping")?.value || "{}").trim(),
+    };
+  }
+  document.getElementById("fillDmsPresetBtn")?.addEventListener("click", () => {
+    const preset = {
+      ktp: { nik: 1025, nama: 1026, alamat: 1027 },
+      npwp: { no_npwp: 1030, nama_wajib_pajak: 1031 },
+      kk: { no_kk: 1035, nama_kepala_keluarga: 1036 },
+      paspor: { no_paspor: 1040, nama_lengkap: 1041 },
+      invoice: { invoice_number: 1050, merchant_or_header: 1051, total: 1052 },
+    };
+    saveDmsMappingObj(preset);
+    showToast("Contoh Field Mapping DMS diisikan. Sesuaikan Property / Field ID dengan Repository DMS Anda.", "info", 4000);
+  });
+  document.getElementById("saveDmsBtn")?.addEventListener("click", async () => {
+    const res = await apiFetch("/api/admin/dms/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(readDmsForm()),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      showToast(d.detail || "Gagal menyimpan konfigurasi Konektor DMS.", "error", 4500);
+      return;
+    }
+    showToast("Konfigurasi Enterprise DMS Connector disimpan!", "success");
+    loadEnterpriseHub();
+  });
+  document.getElementById("testDmsBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("testDmsBtn");
+    const box = document.getElementById("dmsTestDetailBox");
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ Menghubungi Server DMS..."; }
+    if (box) {
+      box.classList.remove("hidden");
+      box.style.background = "#f8fafc";
+      box.style.border = "1px solid #cbd5e1";
+      box.style.color = "#334155";
+      box.textContent = "Sedang melakukan autentikasi & memeriksa struktur Repository DMS...";
+    }
+    try {
+      const res = await apiFetch("/api/admin/dms/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(readDmsForm()),
+      });
+      const d = await res.json();
+      showToast(d.ok ? "Koneksi DMS berhasil!" : "Koneksi DMS gagal — lihat detail di bawah.", d.ok ? "success" : "error", 4500);
+      if (box) {
+        if (d.ok) {
+          box.style.background = "#f0fdf4";
+          box.style.border = "1px solid #86efac";
+          box.style.color = "#166534";
+          const clsBadges = (d.classes_sample || []).slice(0, 8)
+            .map((c) => `<span class="badge" style="background:#dcfce7;color:#166534;margin:2px;">${escapeHtml(String(c.id))}: ${escapeHtml(String(c.name))}</span>`).join(" ");
+          const propBadges = (d.properties_sample || []).slice(0, 15)
+            .map((p) => `<button type="button" class="badge dms-pick-prop-btn" data-pid="${escapeHtml(String(p.id))}" title="Klik untuk memasukkan ID ${escapeHtml(String(p.id))} ke kolom Property ID" style="background:#e0f2fe;color:#075985;border:1px solid #bae6fd;cursor:pointer;margin:2px;">${escapeHtml(String(p.id))}: ${escapeHtml(String(p.name))}</button>`).join(" ");
+          box.innerHTML = `<div><strong>✅ ${escapeHtml(d.detail || "Koneksi DMS berhasil!")}</strong></div>`
+            + (clsBadges ? `<div style="margin-top:6px;"><strong>Class Terdeteksi:</strong> ${clsBadges}</div>` : "")
+            + (propBadges ? `<div style="margin-top:6px;"><strong>Property ID Terdeteksi (klik untuk pilih):</strong> ${propBadges}</div>` : "");
+          box.querySelectorAll(".dms-pick-prop-btn").forEach((b) => {
+            b.addEventListener("click", () => {
+              const pid = b.getAttribute("data-pid") || "";
+              const target = (lastFocusedDmsPropInput && document.body.contains(lastFocusedDmsPropInput))
+                ? lastFocusedDmsPropInput
+                : document.getElementById("dmsCustomPropId");
+              if (target) {
+                target.value = pid;
+                target.dispatchEvent(new Event("input", { bubbles: true }));
+                target.focus();
+                showToast(`Property ID ${pid} dimasukkan!`, "info", 2200);
+              }
+            });
+          });
+        } else {
+          box.style.background = "#fef2f2";
+          box.style.border = "1px solid #fecaca";
+          box.style.color = "#991b1b";
+          box.innerHTML = `<strong>❌ Koneksi Gagal:</strong> ${escapeHtml(d.detail || "Tidak dapat terhubung ke server DMS.")}`;
+        }
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "🧪 Tes Koneksi & Cek Repository"; }
+    }
+  });
+  document.getElementById("pollDmsNowBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("pollDmsNowBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ Memindai & Memproses..."; }
+    try {
+      const res = await apiFetch("/api/admin/dms/poll-now", { method: "POST" });
+      const d = await res.json();
+      showToast(d.detail || "Selesai scan DMS.", d.ok ? "success" : "error", 5000);
+      loadEnterpriseHub();
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "🔄 Scan & Proses DMS Sekarang"; }
+    }
   });
 
   document.getElementById("exportClassPackBtn")?.addEventListener("click", async () => {

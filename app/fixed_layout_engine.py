@@ -182,11 +182,11 @@ def _fill_ktp_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any], 
     if nik_gender:
         _set_if_empty(fields, "jenis_kelamin", nik_gender)
 
-    # 3) Collect right-side value column blocks (rx >= 0.18, excluding photo-area date at rx > 0.72 & ry > 0.65)
+    # 3) Collect value column blocks, excluding right-side photo/issue-city area (rx > 0.66 & ry > 0.50)
     val_blocks = [
         b for b in pblocks
         if not _KTP_LABEL_WORDS.match(b["text"])
-        and not (b["rx"] > 0.72 and b["ry"] > 0.65)
+        and not (b["rx"] > 0.66 and b["ry"] > 0.50)
     ]
 
     # Locate key vertical anchors by value patterns (even if labels are missing/typoed!)
@@ -219,8 +219,15 @@ def _fill_ktp_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any], 
     def _pick_between(y_lo: float, y_hi: float, exclude_re: str = "") -> Optional[str]:
         cands = []
         for b in val_blocks:
-            if y_lo < b["ry"] < y_hi and b["rx"] >= 0.16:
-                txt = _clean_val(b["text"])
+            if y_lo < b["ry"] < y_hi:
+                raw_t = b["text"].strip()
+                # If block starts on left side (rx < 0.16), only accept merged "LabelTypo : Value" lines
+                if b["rx"] < 0.16:
+                    if ":" in raw_t:
+                        raw_t = raw_t.split(":", 1)[1].strip()
+                    else:
+                        continue
+                txt = _clean_val(raw_t)
                 if not txt or (exclude_re and re.search(exclude_re, txt, re.IGNORECASE)):
                     continue
                 cands.append((b["ry"], b["rx"], txt))
@@ -242,28 +249,52 @@ def _fill_ktp_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any], 
         if m_rt:
             fields["rt_rw"] = m_rt.group(1).replace(" ", "")
 
-    # Alamat: strictly between Jenis Kelamin (or TTL) and RT/RW (or +0.12 below JK)
+    # Alamat: strictly between Jenis Kelamin and RT/RW (even if label 'Alamat' is severely typoed like 'Kiamat : KRAJANI')
+    _KTP_NON_ADDR_RE = re.compile(
+        r"\b(KARYAWAN\s*SWASTA|KARYAWANSWASTA|WIRASWASTA|PELAJAR|MAHASISWA|MENGURUS\s*RUMAH\s*TANGGA|"
+        r"BELUM\s*/?\s*TIDAK\s*BEKERJA|PEGAWAI\s*NEGERI|PNS|TNI|POLRI|PETANI|BURUH|ISLAM|KRISTEN|KATOLIK|"
+        r"HINDU|BUDDHA|BELUM\s*KAWIN|KAWIN|CERAI|WNI|WNA|SEUMUR\s*HIDUP|LAKI[\s\-]*LAKI|PEREMPUAN)\b",
+        re.IGNORECASE,
+    )
+    if not _is_empty(fields.get("alamat")) and _KTP_NON_ADDR_RE.search(str(fields["alamat"])):
+        fields["alamat"] = None
+
     if _is_empty(fields.get("alamat")):
         y_addr_hi = (ry_rtrw - 0.008) if ry_rtrw is not None else (ry_jk + 0.12)
-        cand = _pick_between(ry_jk + 0.012, y_addr_hi, r"\b(LAKI|PEREMPUAN|GOL\.?\s*DARAH|RT\s*/?\s*RW)\b")
+        cand = _pick_between(ry_jk + 0.010, y_addr_hi, r"\b(LAKI|PEREMPUAN|GOL\.?\s*DARAH|RT\s*/?\s*RW)\b")
         if not cand:
-            # Also look for direct Indonesian street prefix anywhere in middle band
+            # Fallback line-order extraction from full_text: line strictly between Jenis Kelamin and RT/RW
+            raw_lines = [ln.strip() for ln in full_text.splitlines() if ln.strip()]
+            idx_jk = next((i for i, ln in enumerate(raw_lines) if re.search(r"\b(LAKI[\s\-]*LAKI|PEREMPUAN)\b", ln, re.IGNORECASE)), -1)
+            idx_rt = next((i for i, ln in enumerate(raw_lines) if re.search(r"\b\d{3}\s*/\s*\d{3}\b", ln)), -1)
+            if idx_jk >= 0 and idx_rt > idx_jk + 1:
+                mid_ln = raw_lines[idx_jk + 1]
+                cand = mid_ln.split(":", 1)[1].strip() if ":" in mid_ln else mid_ln
+        if not cand:
+            # Direct Indonesian street/village prefix anywhere in middle band
             for b in val_blocks:
-                if ry_ttl < b["ry"] < (ry_agama or 0.78) and re.search(r"\b(JL\.?|JLN\.?|JALAN|DS\.?|DESA|DSN\.?|DUSUN|KP\.?|KAMPUNG|KOMP\.?|PERUM|BLOK|GG\.?|GANG|LK\.?)\b", b["text"], re.IGNORECASE):
-                    cand = b["text"]
+                if ry_ttl < b["ry"] < (ry_agama or 0.78) and re.search(r"\b(JL\.?|JLN\.?|JALAN|DS\.?|DESA|DSN\.?|DUSUN|KP\.?|KAMPUNG|KOMP\.?|PERUM|BLOK|GG\.?|GANG|LK\.?|KRAJAN)\b", b["text"], re.IGNORECASE):
+                    cand = b["text"].split(":", 1)[1].strip() if ":" in b["text"] else b["text"]
                     break
         if cand:
-            cand = _strip_known_label_prefix(cand, r"^A[l1i]amat\s*[:;\-]*\s*")
-            _set_if_empty(fields, "alamat", cand.upper())
+            cand = _strip_known_label_prefix(cand, r"^[A-Za-z]{3,8}\s*[:;\-]+\s*")
+            if cand and not _KTP_NON_ADDR_RE.search(cand):
+                _set_if_empty(fields, "alamat", cand.upper())
 
     # Kel/Desa & Kecamatan: strictly between RT/RW and Agama
     if ry_rtrw is not None and ry_agama is not None:
-        mid_cands = [
-            _strip_known_label_prefix(b["text"], r"^(?:Kel\s*/?\s*Desa|Kecamatan)\s*[:;\-]*\s*")
-            for b in val_blocks
-            if (ry_rtrw + 0.012) < b["ry"] < (ry_agama - 0.012) and b["rx"] >= 0.16
-        ]
-        mid_cands = [c for c in mid_cands if len(c) >= 3 and not re.search(r"^\d{3}/\d{3}$", c)]
+        mid_cands = []
+        for b in val_blocks:
+            if (ry_rtrw + 0.010) < b["ry"] < (ry_agama - 0.010):
+                t = b["text"].strip()
+                if b["rx"] < 0.16:
+                    if ":" in t:
+                        t = t.split(":", 1)[1].strip()
+                    else:
+                        continue
+                c = _strip_known_label_prefix(t, r"^(?:Kel\s*/?\s*Desa|Kecamatan)\s*[:;\-]*\s*")
+                if len(c) >= 3 and not re.search(r"^\d{3}/\d{3}$", c):
+                    mid_cands.append(c)
         if len(mid_cands) >= 1:
             _set_if_empty(fields, "kel_desa", mid_cands[0].upper())
         if len(mid_cands) >= 2:
@@ -280,10 +311,38 @@ def _fill_ktp_positional(pblocks: List[Dict[str, Any]], fields: Dict[str, Any], 
             fields["status_perkawinan"] = re.sub(r"\s+", " ", m.group(1).upper())
     if _is_empty(fields.get("pekerjaan")) and ry_status is not None:
         y_pek_hi = (ry_wni - 0.01) if ry_wni is not None else (ry_status + 0.10)
-        cand = _pick_between(ry_status + 0.012, y_pek_hi, r"\b(KAWIN|WNI|WNA)\b")
+        cand = _pick_between(ry_status + 0.010, y_pek_hi, r"\b(KAWIN|WNI|WNA)\b")
         if cand:
             cand = _strip_known_label_prefix(cand, r"^Pekerjaan\s*[:;\-]*\s*")
             _set_if_empty(fields, "pekerjaan", cand.upper())
+
+    # Clean Pekerjaan: strip trailing issue-city name (below photo, same Y-band) & normalize standard Dukcapil job spacing
+    if not _is_empty(fields.get("pekerjaan")):
+        pek = str(fields["pekerjaan"]).strip().upper()
+        kab_raw = str(fields.get("kabupaten_kota") or "").strip().upper()
+        kab_clean = re.sub(r"^(?:KABUPATEN|KOTA|KAB\.?)\s+", "", kab_raw).strip()
+        for city_tok in {kab_clean, kab_clean.replace(" ", "")}:
+            if city_tok and len(city_tok) >= 4:
+                # Strip exact or space-split city name at end of pekerjaan (e.g. "KARYAWAN SWASTA TEM ANGGUNG")
+                pat = r"\s+" + r"\s*".join(re.escape(ch) for ch in city_tok.replace(" ", "")) + r"\s*$"
+                pek = re.sub(pat, "", pek, flags=re.IGNORECASE).strip()
+        pek = re.sub(r"\s+\d{2}[\-\/]\d{2}[\-\/]\d{4}\s*$", "", pek).strip()
+        _JOB_SPACE_FIX = {
+            "KARYAWANSWASTA": "KARYAWAN SWASTA",
+            "MENGURUSRUMAHTANGGA": "MENGURUS RUMAH TANGGA",
+            "PELAJARMAHASISWA": "PELAJAR/MAHASISWA",
+            "BELUMTIDAKBEKERJA": "BELUM/TIDAK BEKERJA",
+            "PEGAWAINEGERISIPIL": "PEGAWAI NEGERI SIPIL",
+            "BURUHHARIANLEPAS": "BURUH HARIAN LEPAS",
+            "KARYAWANBUMN": "KARYAWAN BUMN",
+            "KARYAWANBUMD": "KARYAWAN BUMD",
+            "KARYAWANHONORER": "KARYAWAN HONORER",
+        }
+        pek_compact = re.sub(r"[^A-Z]", "", pek)
+        if pek_compact in _JOB_SPACE_FIX:
+            pek = _JOB_SPACE_FIX[pek_compact]
+        fields["pekerjaan"] = pek
+
     if _is_empty(fields.get("kewarganegaraan")):
         m = re.search(r"\b(WNI|WNA)\b", full_text, re.IGNORECASE)
         if m:
@@ -838,11 +897,18 @@ def _purge_invalid_primary_fields(dtype: str, fields: Dict[str, Any]) -> None:
     """
     from app.fuzzy_extractor import is_label_bleed_value
 
+    _SAFE_KTP_ENUMS = {
+        "KAWIN", "BELUM KAWIN", "CERAI HIDUP", "CERAI MATI",
+        "ISLAM", "KRISTEN", "KATOLIK", "KATHOLIK", "HINDU", "BUDDHA", "KONGHUCU",
+        "LAKI-LAKI", "PEREMPUAN", "WNI", "WNA", "SEUMUR HIDUP",
+    }
     for k in list(fields.keys()):
         v = fields.get(k)
         if _is_empty(v):
             continue
         vs = str(v).strip()
+        if dtype == "ktp" and vs.upper() in _SAFE_KTP_ENUMS:
+            continue
         # Universal label-bleed purge (never let a label fragment block positional extraction!)
         if k not in ("mrz_line_1", "mrz_line_2") and (
             _GENERIC_LABEL_BLEED_RE.match(vs) or is_label_bleed_value(vs, [k.replace("_", " ")])

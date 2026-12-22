@@ -1043,9 +1043,18 @@ def parse_faktur_pajak(blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
     if m_seri:
         kode_seri = m_seri.group(1)
     else:
-        m_seri2 = re.search(r"Kode\s*dan\s*Nomor\s*Seri\s*Faktur\s*Pajak\s*[:\-]?\s*([0-9\.\-]+)", full_text, re.IGNORECASE)
-        if m_seri2:
-            kode_seri = m_seri2.group(1).strip()
+        # Coretax DJP 2025/2026 uses 17-digit continuous NSFP (e.g. 04002500012345678)
+        m_coretax = re.search(
+            r"Kode\s*dan\s*Nomor\s*Seri\s*Faktur\s*Pajak\s*[:\-]?\s*([0-9][0-9\.\-]{12,22})",
+            full_text,
+            re.IGNORECASE,
+        )
+        if m_coretax:
+            kode_seri = m_coretax.group(1).strip()
+        else:
+            m_ct17 = re.search(r"\b(0[1-9]00\d{13})\b", full_text)
+            if m_ct17:
+                kode_seri = m_ct17.group(1)
 
     # Split into PKP Penjual section vs Pembeli BKP section so identical labels (Nama/Alamat/NPWP) stay cleanly separated
     pkp_start = re.search(r"Pengusaha\s*Kena\s*Pajak", full_text, re.IGNORECASE)
@@ -1080,8 +1089,8 @@ def parse_faktur_pajak(blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
     alamat_pembeli = _sec_grab(buyer_block, "Alamat", multiline_until="NPWP")
     npwp_pembeli = _sec_grab(buyer_block, "NPWP")
 
-    # Fallback NPWP ordering if sections weren't cleanly delimited
-    all_npwps = re.findall(r"\b(\d{2}\.\d{3}\.\d{3}\.\d-\d{3}\.\d{3})\b", full_text)
+    # Fallback NPWP ordering (supports legacy 15-digit dotted NPWP AND Coretax 16-digit NPWP/NIK)
+    all_npwps = re.findall(r"\b(\d{2}\.\d{3}\.\d{3}\.\d-\d{3}\.\d{3}|\d{16})\b", full_text)
     if not npwp_pkp and len(all_npwps) >= 1:
         npwp_pkp = all_npwps[0]
     if not npwp_pembeli and len(all_npwps) >= 2:
@@ -1100,9 +1109,9 @@ def parse_faktur_pajak(blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
     harga_jual = _amt_by_label(r"Harga\s*Jual\s*/\s*Penggantian(?!.*Kode)")
     potongan = _amt_by_label(r"Dikurangi\s*Potongan\s*Harga")
     uang_muka = _amt_by_label(r"Dikurangi\s*Uang\s*Muka")
-    dpp = _amt_by_label(r"^(?!\s*PPN).*Dasar\s*Pengenaan\s*Pajak")
-    total_ppn = _amt_by_label(r"Total\s*PPN(?!BM)|PPN\s*=\s*\d+%")
-    total_ppnbm = _amt_by_label(r"Total\s*PPnBM")
+    dpp = _amt_by_label(r"^(?!\s*(?:Jumlah\s*)?PPN).*(?:Dasar\s*Pengenaan\s*Pajak|DPP\s*Nilai\s*Lain)")
+    total_ppn = _amt_by_label(r"(?:Total|Jumlah)\s*PPN(?!BM)|PPN\s*(?:=|\s)\s*1[12]%")
+    total_ppnbm = _amt_by_label(r"(?:Total|Jumlah)\s*PPnBM")
 
     tanggal_faktur = None
     m_tf = re.search(
@@ -1179,36 +1188,48 @@ def parse_stnk(blocks: List[Dict[str, Any]]) -> Dict[str, Any]:
         )[0].strip(" :-")
         return val or None
 
-    no_registrasi = _sgrab(r"(?:NOMOR\s*REGISTRASI|NOMOR\s*POLISI|NO\.?\s*POL)\s*[:\-]\s*([A-Z]{1,2}\s*\d{1,4}\s*[A-Z]{0,3})")
+    no_registrasi = _sgrab(r"(?:NOMOR\s*REGISTRASI|NOMOR\s*POLISI|NO\.?\s*POL)\s*[:\-]?\s*([A-Z]{1,2}\s*\d{1,4}\s*[A-Z]{0,3})")
     if not no_registrasi:
         m_plat = re.search(r"\b([A-Z]{1,2}\s+\d{3,4}\s+[A-Z]{1,3})\b", full_text)
         if m_plat:
             no_registrasi = m_plat.group(1).strip()
 
-    nama_pemilik = _sgrab(r"NAMA\s*PEMILIK\s*[:\-]\s*([^\n]+)")
-    alamat = _sgrab(r"ALAMAT\s*[:\-]\s*([^\n]+)")
-    merk = _sgrab(r"\bMERK\s*[:\-]\s*([^\n]+)")
-    tipe = _sgrab(r"\bTYPE\s*[:\-]\s*([^\n]+)")
-    jenis = _sgrab(r"\bJENIS\s*[:\-]\s*([^\n]+)")
-    model = _sgrab(r"\bMODEL\s*[:\-]\s*([^\n]+)")
-    tahun_pembuatan = _sgrab(r"TAHUN\s*PEMBUATAN\s*[:\-]\s*(\d{4})")
-    isi_silinder = _sgrab(r"ISI\s*SILINDER\s*[:\-]\s*(\d{3,5})")
-    nomor_rangka = _sgrab(r"(?:NOMOR\s*RANGKA(?:/NIK/VIN)?|NO\.?\s*RANGKA)\s*[:\-]\s*([A-Z0-9]{8,20})")
-    nomor_mesin = _sgrab(r"(?:NOMOR\s*MESIN|NO\.?\s*MESIN)\s*[:\-]\s*([A-Z0-9\-]{5,20})")
-    warna = _sgrab(r"\bWARNA(?!\s*TNKB)\s*[:\-]\s*([^\n]+)")
-    bahan_bakar = _sgrab(r"BAHAN\s*BAKAR\s*[:\-]\s*([^\n]+)")
-    warna_tnkb = _sgrab(r"WARNA\s*TNKB\s*[:\-]\s*([^\n]+)")
-    tahun_registrasi = _sgrab(r"TAHUN\s*REGISTRASI\s*[:\-]\s*(\d{4})")
-    nomor_bpkb = _sgrab(r"(?:NOMOR\s*BPKB|NO\.?\s*BPKB)\s*[:\-]\s*([A-Z0-9\-]{5,20})")
-    berlaku_sampai = _sgrab(r"BERLAKU\s*SAMPAI\s*[:\-]\s*(\d{1,2}[\-/]\d{1,2}[\-/](?:19|20)\d{2})")
+    nama_pemilik = _sgrab(r"NAMA\s*PEMILIK\s*[:\-]?\s*([^\n]+)")
+    alamat = _sgrab(r"ALAMAT\s*[:\-]?\s*([^\n]+)")
+    merk = _sgrab(r"\bMERK\s*[:\-]?\s*([^\n]+)")
+    tipe = _sgrab(r"\bTYPE\s*[:\-]?\s*([^\n]+)")
+    jenis = _sgrab(r"\bJENIS\s*[:\-]?\s*([^\n]+)")
+    model = _sgrab(r"\bMODEL\s*[:\-]?\s*([^\n]+)")
+    tahun_pembuatan = _sgrab(r"TAHUN\s*PEMBUATAN\s*[:\-]?\s*(\d{4})")
+    isi_silinder = _sgrab(r"ISI\s*SILINDER\s*[:\-]?\s*(\d{3,5})")
+    nomor_rangka = _sgrab(r"(?:NOMOR\s*RANGKA(?:/NIK/VIN)?|NO\.?\s*RANGKA)\s*[:\-]?\s*([A-Z0-9]{8,20})")
+    if not nomor_rangka:
+        # Standard 17-char Indonesian/ISO vehicle VIN (e.g. MHF..., MH1..., MK2...)
+        m_vin = re.search(r"\b(M[A-Z0-9]{16})\b", full_text)
+        if m_vin:
+            nomor_rangka = m_vin.group(1)
+    nomor_mesin = _sgrab(r"(?:NOMOR\s*MESIN|NO\.?\s*MESIN)\s*[:\-]?\s*([A-Z0-9\-]{5,20})")
+    warna = _sgrab(r"\bWARNA(?!\s*TNKB)\s*[:\-]?\s*([^\n]+)")
+    bahan_bakar = _sgrab(r"BAHAN\s*BAKAR\s*[:\-]?\s*([^\n]+)")
+    warna_tnkb = _sgrab(r"WARNA\s*TNKB\s*[:\-]?\s*([^\n]+)")
+    tahun_registrasi = _sgrab(r"TAHUN\s*REGISTRASI\s*[:\-]?\s*(\d{4})")
+    nomor_bpkb = _sgrab(r"(?:NOMOR\s*BPKB|NO\.?\s*BPKB)\s*[:\-]?\s*([A-Z0-9\-]{5,20})")
+    berlaku_sampai = _sgrab(r"BERLAKU\s*SAMPAI\s*[:\-]?\s*(\d{1,2}[\-/]\d{1,2}[\-/](?:19|20)\d{2})")
 
-    # Optional SKPD tax total (e.g. "550.000  107.200  657.200")
+    # Optional SKPD tax total (explicit JUMLAH/TOTAL row first, then last multi-amount row)
     total_pajak = None
     for ln in reversed(lines):
-        amts = re.findall(r"\b(\d{1,3}(?:[.,]\d{3})+)\b", ln)
-        if len(amts) >= 2 and not re.search(r"NOMOR|BPKB|RANGKA|MESIN|SILINDER", ln, re.IGNORECASE):
-            total_pajak = amts[-1]
-            break
+        if re.search(r"\b(?:JUMLAH|TOTAL)\b", ln, re.IGNORECASE):
+            amts = re.findall(r"\b(\d{1,3}(?:[.,]\d{3})+)\b", ln)
+            if amts:
+                total_pajak = amts[-1]
+                break
+    if not total_pajak:
+        for ln in reversed(lines):
+            amts = re.findall(r"\b(\d{1,3}(?:[.,]\d{3})+)\b", ln)
+            if len(amts) >= 2 and not re.search(r"NOMOR|BPKB|RANGKA|MESIN|SILINDER", ln, re.IGNORECASE):
+                total_pajak = amts[-1]
+                break
 
     fields = {
         "no_registrasi": no_registrasi,
@@ -1491,16 +1512,31 @@ def parse_specialized_business_doc(dtype: str, lines: List[str]) -> Dict[str, An
         }
     elif dtype == "rekening_koran":
         bank_m = re.search(r"\b(BANK\s+[A-Z]+|BCA|MANDIRI|BNI|BRI|CIMB\s*NIAGA|PERMATA|DANAMON|OCBC|BSI|BTN)\b", full_text, re.IGNORECASE)
+        def _rk_summary_amt(label_pat: str) -> str | None:
+            for ln in lines:
+                if re.search(label_pat, ln, re.IGNORECASE):
+                    # BCA format often puts tx-count before amount: "MUTASI CR : 12  150,000,000.00" -> take last money amount!
+                    amts = re.findall(r"(?<!\d)(\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?)(?!\d)", ln)
+                    if amts:
+                        return amts[-1]
+            return None
+
+        bank_name_val = bank_m.group(1).upper() if bank_m else None
+        if not bank_name_val:
+            bm2 = re.search(r"\b(BCA|BANK\s*CENTRAL\s*ASIA|BANK\s*MANDIRI|MANDIRI|BANK\s*BRI|BRI|BANK\s*BNI|BNI|BANK\s*BSI|CIMB\s*NIAGA|BANK\s*DANAMON|BANK\s*PERMATA)\b", full_text, re.IGNORECASE)
+            if bm2:
+                bank_name_val = bm2.group(1).upper()
+
         fields = {
-            "nama_bank": bank_m.group(1).upper() if bank_m else None,
-            "no_rekening": _grab(r"(?:No\.?\s*Rekening|Account\s*No\.?|No\.?\s*Rek)\s*[:\-]?\s*([0-9\-]{8,20})"),
+            "nama_bank": bank_name_val,
+            "no_rekening": _grab(r"(?:No\.?\s*Rekening|Account\s*No\.?|Account\s*Number|No\.?\s*Rek|A/C\s*No\.?)\s*[:\-]?\s*([0-9\-]{8,20})"),
             "nama_pemilik": _grab(r"(?:Nama(?:\s*Nasabah|\s*Pemilik)?|Account\s*Name)\s*[:\-]\s*([^\n]+)") or _grab(r"^((?:PT\.?|CV\.?)\s*[^\n]+)"),
             "periode_mutasi": _grab(r"(?:Periode(?:\s*Mutasi)?|Statement\s*Period)\s*[:\-]?\s*([^\n]+)"),
-            "mata_uang": "USD" if "USD" in full_text.upper() else "IDR",
-            "saldo_awal": _grab(rf"(?:Saldo\s*Awal|Opening\s*Balance)\s*[:\-]?\s*{money_pat}"),
-            "total_kredit": _grab(rf"(?:Total\s*Kredit|Mutasi\s*Kredit|Total\s*Credit)\s*[:\-]?\s*{money_pat}"),
-            "total_debet": _grab(rf"(?:Total\s*Deb[ei]t|Mutasi\s*Deb[ei]t)\s*[:\-]?\s*{money_pat}"),
-            "saldo_akhir": _grab(rf"(?:Saldo\s*Akhir|Closing\s*Balance)\s*[:\-]?\s*{money_pat}"),
+            "mata_uang": "USD" if re.search(r"\bUSD\b", full_text.upper()) else ("SGD" if re.search(r"\bSGD\b", full_text.upper()) else "IDR"),
+            "saldo_awal": _rk_summary_amt(r"Saldo\s*Awal|Opening\s*Balance|Beginning\s*Balance") or _grab(rf"(?:Saldo\s*Awal|Opening\s*Balance)\s*[:\-]?\s*{money_pat}"),
+            "total_kredit": _rk_summary_amt(r"Total\s*Kredit|Mutasi\s*(?:Kredit|CR)|Total\s*Credit") or _grab(rf"(?:Total\s*Kredit|Mutasi\s*(?:Kredit|CR)|Total\s*Credit)\s*[:\-]?\s*{money_pat}"),
+            "total_debet": _rk_summary_amt(r"Total\s*Deb[ei]t|Mutasi\s*(?:Deb[ei]t|DB)") or _grab(rf"(?:Total\s*Deb[ei]t|Mutasi\s*(?:Deb[ei]t|DB))\s*[:\-]?\s*{money_pat}"),
+            "saldo_akhir": _rk_summary_amt(r"Saldo\s*Akhir|Closing\s*Balance|Ending\s*Balance") or _grab(rf"(?:Saldo\s*Akhir|Closing\s*Balance|Ending\s*Balance)\s*[:\-]?\s*{money_pat}"),
             "cabang_bank": _grab(r"(?:Cabang|KCU|KCP|Branch)\s*[:\-]?\s*([^\n]+)"),
         }
         rk_items: List[Dict[str, Any]] = []

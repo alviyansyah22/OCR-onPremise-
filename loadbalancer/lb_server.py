@@ -41,20 +41,36 @@ CONFIG_PATH = LB_DIR / "workers.json"
 TOPOLOGY_PATH = LB_DIR / "cluster_topology.json"
 DASHBOARD_HTML_PATH = LB_DIR / "dashboard.html"
 
-DEFAULT_TOPOLOGY: Dict[str, Any] = {
-    "frontend": {"name": "frontend-server-1", "url": "http://127.0.0.1:3000", "enabled": True},
-    "backend": {"name": "backend-core-1", "url": "http://127.0.0.1:8010", "enabled": True},
-    "internal_token": os.getenv("INTERNAL_OCR_TOKEN", "ocr-internal-3tier-secret-2026"),
-    "ocr_engines": [
-        {"name": "ocr-engine-1", "url": "http://127.0.0.1:8012", "enabled": True},
-        {"name": "ocr-engine-2", "url": "http://192.168.20.163:8012", "enabled": False},
-    ],
-}
+def _build_default_topology() -> Dict[str, Any]:
+    fe_url = os.getenv("FRONTEND_SERVICE_URL", "http://127.0.0.1:3000").strip().rstrip("/")
+    be_url = os.getenv("BACKEND_API_URL", "http://127.0.0.1:8010").strip().rstrip("/")
+    raw_ocr = os.getenv("OCR_ENGINE_URLS", "").strip()
+    if raw_ocr:
+        ocr_nodes = [
+            {"name": f"ocr-engine-{i}", "url": u.strip().rstrip("/"), "enabled": True}
+            for i, u in enumerate(raw_ocr.split(","), start=1)
+            if u.strip().startswith(("http://", "https://"))
+        ]
+    else:
+        ocr_nodes = [
+            {"name": "ocr-engine-1", "url": "http://127.0.0.1:8012", "enabled": True},
+            {"name": "ocr-engine-2", "url": "http://127.0.0.1:8013", "enabled": True},
+            {"name": "ocr-engine-3", "url": "http://127.0.0.1:8014", "enabled": True},
+        ]
+    return {
+        "frontend": {"name": "frontend-server-1", "url": fe_url, "enabled": True},
+        "backend": {"name": "backend-core-1", "url": be_url, "enabled": True},
+        "internal_token": os.getenv("INTERNAL_OCR_TOKEN", "ocr-internal-3tier-secret-2026"),
+        "ocr_engines": ocr_nodes,
+    }
+
+
+DEFAULT_TOPOLOGY: Dict[str, Any] = _build_default_topology()
 
 
 def _load_topology() -> Dict[str, Any]:
-    if not TOPOLOGY_PATH.is_file():
-        return json.loads(json.dumps(DEFAULT_TOPOLOGY))
+    if os.getenv("LB_USE_ENV_TOPOLOGY", "").strip().lower() in ("1", "true", "yes") or not TOPOLOGY_PATH.is_file():
+        return json.loads(json.dumps(_build_default_topology()))
     try:
         raw = json.loads(TOPOLOGY_PATH.read_text(encoding="utf-8"))
         return {

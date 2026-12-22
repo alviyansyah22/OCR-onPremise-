@@ -127,6 +127,32 @@ services:
     networks:
       - ocr_net
 
+  control-plane-lb:
+    build:
+      context: ../loadbalancer
+      dockerfile: Dockerfile
+    image: ocr-onpremise/control-plane-lb:latest
+    container_name: ocr-control-plane-lb
+    restart: unless-stopped
+    depends_on:
+      - frontend-web
+      - backend-core
+      - ocr-engine-1
+      - ocr-engine-2
+      - ocr-engine-3
+    environment:
+      LB_USE_ENV_TOPOLOGY: "true"
+      LB_ADMIN_USER: "${LB_ADMIN_USER:-admin}"
+      LB_ADMIN_PASS: "${LB_ADMIN_PASS:-Admin@1234}"
+      FRONTEND_SERVICE_URL: "http://frontend-web:3000"
+      BACKEND_API_URL: "${BACKEND_API_URL:-http://backend-core:8010}"
+      OCR_ENGINE_URLS: "${OCR_ENGINE_URLS:-http://ocr-engine-1:8012,http://ocr-engine-2:8012,http://ocr-engine-3:8012}"
+      INTERNAL_OCR_TOKEN: "${INTERNAL_OCR_TOKEN:-ocr-internal-3tier-secret-2026}"
+    ports:
+      - "${LB_PORT:-8000}:8000"
+    networks:
+      - ocr_net
+
 volumes:
   ocr_pgdata: {}
   ocr_storage: {}

@@ -2735,7 +2735,7 @@ def save_workflow(payload: Dict[str, Any], actor: str = "admin", wf_id: Optional
         if not isinstance(d, dict):
             continue
         dtype = str(d.get("type") or "").strip().lower()
-        if dtype not in ("sql", "folder", "webhook"):
+        if dtype not in ("sql", "folder", "webhook", "dms"):
             continue
         raw_map = d.get("column_mapping") or []
         clean_map: List[Dict[str, str]] = []
@@ -2802,6 +2802,8 @@ def save_workflow(payload: Dict[str, Any], actor: str = "admin", wf_id: Optional
                 "auth_password": str(d.get("auth_password") or ""),
                 "custom_headers_json": str(d.get("custom_headers_json") or "").strip(),
                 "payload_template": str(d.get("payload_template") or "").strip(),
+                "done_value": str(d.get("done_value") or "Done").strip()[:80],
+                "upload_searchable_pdf": bool(d.get("upload_searchable_pdf", True)),
             }
         )
     steps = payload.get("steps") or []

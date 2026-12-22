@@ -676,6 +676,9 @@ def test_export_destination(dest: Dict[str, Any]) -> Dict[str, Any]:
             return _dispatch_to_folder(dest, {}, dry_test=True)
         if dtype == "webhook":
             return _dispatch_to_webhook(dest, {}, dry_test=True)
+        if dtype == "dms":
+            from app.dms_connector import test_dms_connection
+            return test_dms_connection()
         return {"ok": False, "detail": f"Tipe tujuan '{dtype}' tidak dikenali."}
     except Exception as exc:
         return {"ok": False, "detail": str(exc)}
@@ -701,6 +704,9 @@ def dispatch_single_destination(
             r = _dispatch_to_folder(dest, prepared, filename_pattern=fn_pattern, dry_test=False)
         elif dtype == "webhook":
             r = _dispatch_to_webhook(dest, prepared, dry_test=False)
+        elif dtype == "dms":
+            from app.dms_connector import push_document_to_dms
+            r = push_document_to_dms(prepared, dest_cfg=dest)
         else:
             r = {"ok": False, "detail": f"Tipe '{dtype}' tidak didukung."}
         return {"name": dname, "type": dtype, **r}

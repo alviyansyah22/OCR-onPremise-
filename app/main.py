@@ -132,6 +132,7 @@ from app.export_dispatcher import (
 from app.gemini_ocr import get_gemini_config, run_gemini_page_ocr, test_gemini_connection
 from app.local_vision_ocr import get_local_vision_status, run_local_vision_page_ocr
 from app.imap_watcher import get_imap_status, poll_imap_once, test_imap_connection
+from app.dms_connector import get_dms_status, poll_dms_once, test_dms_connection
 from app.ldap_auth import authenticate_via_ldap, get_ldap_config, test_ldap_connection
 from app.licensing import (
     check_class_pack_allowed,
@@ -332,6 +333,63 @@ async def _imap_background_loop() -> None:
         await asyncio.sleep(poll_sec)
 
 
+def _process_dms_file(
+    filename: str,
+    raw_bytes: bytes,
+    doc_type: str = "auto",
+    engine_key: str = "hybrid",
+    external_ref_id: str = "",
+    actor: str = "dms_connector",
+) -> Dict[str, Any]:
+    """Run full On-Premise OCR + PostgreSQL save for a document pulled from Enterprise DMS."""
+    result = _process_single_file_bytes(
+        filename=filename,
+        raw_bytes=raw_bytes,
+        doc_type=doc_type or "auto",
+        engine_key=engine_key or "hybrid",
+        include_preview=True,
+        spellcheck_id=True,
+    )
+    doc_id = save_ocr_document(
+        result=result,
+        file_ext=Path(filename).suffix.lower(),
+        file_size_bytes=len(raw_bytes),
+        created_by=actor or "dms_connector",
+        verification_status=result.get("verification_status", "approved"),
+        validation_issues=result.get("validation_issues", []),
+    )
+    result["document_id"] = doc_id
+    if result.get("pages") and result["pages"][0].get("preview_base64"):
+        _save_preview_file(doc_id, result["pages"][0]["preview_base64"])
+    stp_res = _maybe_auto_dispatch_workflow(
+        doc_id=doc_id,
+        doc_type=result.get("doc_type", "general"),
+        validation_issues=result.get("validation_issues", []),
+        actor=actor or "dms_connector",
+        auth_method="dms_connector",
+        external_ref_id=external_ref_id,
+    )
+    if stp_res:
+        result["auto_export_results"] = stp_res
+    return result
+
+
+async def _dms_background_loop() -> None:
+    """Periodically poll configured on-premise Enterprise DMS when enabled."""
+    await asyncio.sleep(35)
+    while True:
+        poll_sec = 30
+        try:
+            settings = get_system_settings()
+            poll_sec = max(10, int(settings.get("dms_poll_seconds") or settings.get("mfiles_poll_seconds") or 30))
+            enabled = str(settings.get("dms_enabled") or settings.get("mfiles_enabled") or "false").lower() in ("true", "1", "yes")
+            if enabled:
+                await asyncio.to_thread(poll_dms_once, _process_dms_file, "dms_connector", 10)
+        except Exception as exc:
+            print(f"[WARNING] DMS Connector background watcher error: {exc}")
+        await asyncio.sleep(poll_sec)
+
+
 async def _delivery_retry_background_loop() -> None:
     """Periodically auto-retry failed external workflow export deliveries (DLQ)."""
     from app.db import list_retryable_delivery_logs
@@ -356,11 +414,12 @@ async def lifespan(_app: FastAPI):
     bg_task = asyncio.create_task(_retention_background_loop())
     hf_task = asyncio.create_task(_hotfolder_background_loop())
     imap_task = asyncio.create_task(_imap_background_loop())
+    dms_task = asyncio.create_task(_dms_background_loop())
     dlq_task = asyncio.create_task(_delivery_retry_background_loop())
     try:
         yield
     finally:
-        for t in (bg_task, hf_task, imap_task, dlq_task):
+        for t in (bg_task, hf_task, imap_task, dms_task, dlq_task):
             t.cancel()
             try:
                 await t
@@ -4362,6 +4421,121 @@ def api_admin_imap_test(
 @app.post("/api/admin/imap/poll-now")
 def api_admin_imap_poll_now(admin: AuthContext = Depends(require_admin)) -> Dict[str, Any]:
     return poll_imap_once(_process_hotfolder_file, actor=admin.actor, max_emails=10)
+
+
+# ---------------------------------------------------------------------------
+# 3b. On-Premise Enterprise DMS / ECM Auto-Sync Connector (Pull -> OCR -> Push Back)
+# ---------------------------------------------------------------------------
+
+
+class DmsSettingsRequest(BaseModel):
+    dms_enabled: Optional[bool] = None
+    dms_provider: Optional[str] = None
+    dms_base_url: Optional[str] = None
+    dms_repository_id: Optional[str] = None
+    dms_username: Optional[str] = None
+    dms_password: Optional[str] = None
+    dms_verify_ssl: Optional[bool] = None
+    dms_poll_seconds: Optional[int] = None
+    dms_engine: Optional[str] = None
+    dms_doc_type: Optional[str] = None
+    dms_status_mode: Optional[str] = None
+    dms_search_property_id: Optional[str] = None
+    dms_search_value: Optional[str] = None
+    dms_in_progress_value: Optional[str] = None
+    dms_done_value: Optional[str] = None
+    dms_workflow_state_done_id: Optional[str] = None
+    dms_upload_searchable_pdf: Optional[bool] = None
+    dms_field_mapping_json: Optional[str] = None
+
+
+@app.get("/api/admin/dms/status")
+def api_admin_dms_status(_admin: AuthContext = Depends(require_admin)) -> Dict[str, Any]:
+    return get_dms_status()
+
+
+@app.post("/api/admin/dms/settings")
+def api_admin_dms_save(
+    payload: DmsSettingsRequest,
+    admin: AuthContext = Depends(require_admin),
+) -> Dict[str, Any]:
+    updates: Dict[str, Any] = {}
+    if payload.dms_enabled is not None:
+        updates["dms_enabled"] = "true" if payload.dms_enabled else "false"
+    if payload.dms_provider is not None:
+        updates["dms_provider"] = payload.dms_provider.strip() or "mfiles_rest"
+    if payload.dms_base_url is not None:
+        updates["dms_base_url"] = payload.dms_base_url.strip()
+    if payload.dms_repository_id is not None:
+        updates["dms_repository_id"] = payload.dms_repository_id.strip()
+    if payload.dms_username is not None:
+        updates["dms_username"] = payload.dms_username.strip()
+    if payload.dms_password is not None and payload.dms_password != "":
+        updates["dms_password"] = payload.dms_password
+    if payload.dms_verify_ssl is not None:
+        updates["dms_verify_ssl"] = "true" if payload.dms_verify_ssl else "false"
+    if payload.dms_poll_seconds is not None:
+        updates["dms_poll_seconds"] = max(10, min(3600, int(payload.dms_poll_seconds)))
+    if payload.dms_engine is not None:
+        updates["dms_engine"] = payload.dms_engine.strip() or "hybrid"
+    if payload.dms_doc_type is not None:
+        updates["dms_doc_type"] = payload.dms_doc_type.strip() or "auto"
+    if payload.dms_status_mode is not None:
+        mode = payload.dms_status_mode.strip().lower()
+        updates["dms_status_mode"] = mode if mode in ("lookup", "workflow_state", "text") else "lookup"
+    if payload.dms_search_property_id is not None:
+        updates["dms_search_property_id"] = payload.dms_search_property_id.strip() or "1099"
+    if payload.dms_search_value is not None:
+        updates["dms_search_value"] = payload.dms_search_value.strip()
+    if payload.dms_in_progress_value is not None:
+        updates["dms_in_progress_value"] = payload.dms_in_progress_value.strip()
+    if payload.dms_done_value is not None:
+        updates["dms_done_value"] = payload.dms_done_value.strip()
+    if payload.dms_workflow_state_done_id is not None:
+        updates["dms_workflow_state_done_id"] = payload.dms_workflow_state_done_id.strip()
+    if payload.dms_upload_searchable_pdf is not None:
+        updates["dms_upload_searchable_pdf"] = "true" if payload.dms_upload_searchable_pdf else "false"
+    if payload.dms_field_mapping_json is not None:
+        raw_map = payload.dms_field_mapping_json.strip()
+        if raw_map:
+            try:
+                parsed = json.loads(raw_map)
+                if not isinstance(parsed, dict):
+                    raise ValueError("Mapping harus berupa objek JSON")
+                updates["dms_field_mapping_json"] = json.dumps(parsed, indent=2)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Format JSON Field Mapping tidak valid: {exc}")
+        else:
+            updates["dms_field_mapping_json"] = "{}"
+    if updates:
+        save_system_settings(updates, updated_by=admin.actor)
+    write_audit_log(
+        actor=admin.actor,
+        auth_method=admin.auth_method,
+        action="dms.settings_update",
+        resource_type="system_settings",
+        ip_address=admin.ip_address,
+        details={
+            "provider": updates.get("dms_provider", ""),
+            "base_url": updates.get("dms_base_url", ""),
+            "enabled": updates.get("dms_enabled", ""),
+            "engine": updates.get("dms_engine", ""),
+        },
+    )
+    return get_dms_status()
+
+
+@app.post("/api/admin/dms/test")
+def api_admin_dms_test(
+    payload: DmsSettingsRequest,
+    _admin: AuthContext = Depends(require_admin),
+) -> Dict[str, Any]:
+    return test_dms_connection(payload.model_dump(exclude_none=True))
+
+
+@app.post("/api/admin/dms/poll-now")
+def api_admin_dms_poll_now(admin: AuthContext = Depends(require_admin)) -> Dict[str, Any]:
+    return poll_dms_once(_process_dms_file, actor=admin.actor, max_objects=10)
 
 
 # ---------------------------------------------------------------------------

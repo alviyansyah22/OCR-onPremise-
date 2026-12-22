@@ -108,7 +108,7 @@ def parse_kontrak(lines: List[str]) -> Dict[str, Any]:
 
     no_kontrak = None
     m_no = re.search(
-        r"(?:Nomor|No\.?)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\-\/\.]{3,40})",
+        r"(?:Nomor\s*(?:Kontrak|Perjanjian|PKS|SPK|MoU)?|No\.?\s*(?:Kontrak|Perjanjian|PKS|SPK|MoU)?)\s*[:#\-]?\s*([A-Z0-9][A-Z0-9\-\/\.]{3,45})",
         full_text,
         re.IGNORECASE,
     )
@@ -116,10 +116,28 @@ def parse_kontrak(lines: List[str]) -> Dict[str, Any]:
         no_kontrak = m_no.group(1).strip(" :-.")
 
     tanggal = entities["tanggal"][0] if entities["tanggal"] else None
+    if not tanggal:
+        m_tgl_id = re.search(
+            r"tanggal\s+(\d{1,2}\s+(?:Januari|Februari|Maret|April|Mei|Juni|Juli|Agustus|September|Oktober|November|Desember)\s+(?:19|20)\d{2})",
+            full_text,
+            re.IGNORECASE,
+        )
+        if m_tgl_id:
+            tanggal = m_tgl_id.group(1).strip()
 
-    # Parties (Pihak Pertama & Pihak Kedua)
+    # Parties (Pihak Pertama & Pihak Kedua — supports both "PIHAK PERTAMA: PT ..." and "I. PT ... selanjutnya disebut PIHAK PERTAMA")
     pihak_pertama = None
     pihak_kedua = None
+    m_p1_rev = re.search(
+        r"((?:PT\.?|CV\.?|UD\.?|BANK)\s+[A-Za-z0-9\s\.,&\-\(\)]{3,60}?)(?:,|\s+yang|\s+berkedudukan|\s+selanjutnya)[^\n]{0,120}?PIHAK\s*(?:PERTAMA|KESATU|I\b)",
+        full_text,
+        re.IGNORECASE,
+    )
+    m_p2_rev = re.search(
+        r"((?:PT\.?|CV\.?|UD\.?|BANK)\s+[A-Za-z0-9\s\.,&\-\(\)]{3,60}?)(?:,|\s+yang|\s+berkedudukan|\s+selanjutnya)[^\n]{0,120}?PIHAK\s*(?:KEDUA|II\b)",
+        full_text,
+        re.IGNORECASE,
+    )
     m_p1 = re.search(
         r"(?:PIHAK\s*(?:PERTAMA|I|KESATU)[^\n]{0,80}?[:\-]?\s*|1\.\s*)((?:PT\.?|CV\.?|UD\.?|[A-Z][A-Za-z\s.,]{3,50}))",
         full_text,
@@ -130,12 +148,16 @@ def parse_kontrak(lines: List[str]) -> Dict[str, Any]:
         full_text,
         re.IGNORECASE,
     )
-    if len(entities["organisasi"]) >= 1:
+    if m_p1_rev:
+        pihak_pertama = re.sub(r"\s+", " ", m_p1_rev.group(1)).strip(" ,:-.")
+    elif len(entities["organisasi"]) >= 1:
         pihak_pertama = entities["organisasi"][0]
     elif m_p1:
         pihak_pertama = m_p1.group(1).strip(" ,:-.")
 
-    if len(entities["organisasi"]) >= 2:
+    if m_p2_rev:
+        pihak_kedua = re.sub(r"\s+", " ", m_p2_rev.group(1)).strip(" ,:-.")
+    elif len(entities["organisasi"]) >= 2:
         pihak_kedua = entities["organisasi"][1]
     elif m_p2:
         pihak_kedua = m_p2.group(1).strip(" ,:-.")

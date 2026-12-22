@@ -7,6 +7,11 @@ import re
 from difflib import SequenceMatcher
 from typing import Any, Dict, List, Optional, Tuple
 
+try:
+    from rapidfuzz import fuzz as _rf_fuzz
+except Exception:
+    _rf_fuzz = None
+
 import cv2
 import numpy as np
 import pytesseract
@@ -31,31 +36,116 @@ from app.ocr_engine import get_ocr_engine
 # ---------------------------------------------------------------------------
 
 
+# Fields that hold unique per-document IDs/dates/amounts — NEVER auto-learn as text replacement rules
+_NON_TYPO_UNIQUE_FIELDS = {
+    "nik", "no_kk", "no_npwp", "nik_npwp16", "no_paspor", "no_reg", "no_sim",
+    "nomor_kartu", "no_registrasi", "nomor_rangka", "nomor_mesin", "nomor_bpkb",
+    "invoice_number", "po_number", "faktur_pajak_no", "kode_nomor_seri", "no_rekening",
+    "no_surat_jalan", "no_kontrak", "no_surat", "no_kwitansi", "no_struk", "no_bond",
+    "mrz_line_1", "mrz_line_2", "tanggal_lahir", "tanggal_pengeluaran", "tanggal_habis_berlaku",
+    "tanggal", "date", "due_date", "subtotal", "tax", "total", "total_bayar", "nominal",
+    "saldo_awal", "saldo_akhir", "total_kredit", "total_debet", "gaji_pokok", "penerimaan_bersih",
+}
+
+_OCR_FUZZ_TRANS = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "6": "g", "8": "b"})
+
+
+def _fuzzy_ratio_pct(a: str, b: str) -> float:
+    na = re.sub(r"[^a-z0-9]", "", (a or "").lower()).translate(_OCR_FUZZ_TRANS)
+    nb = re.sub(r"[^a-z0-9]", "", (b or "").lower()).translate(_OCR_FUZZ_TRANS)
+    if not na or not nb:
+        return 0.0
+    if na == nb:
+        return 100.0
+    if _rf_fuzz is not None:
+        return float(_rf_fuzz.ratio(na, nb))
+    return SequenceMatcher(None, na, nb).ratio() * 100.0
+
+
+def _is_unique_id_or_number(text: str) -> bool:
+    s = (text or "").strip()
+    if not s:
+        return True
+    digits = sum(ch.isdigit() for ch in s)
+    if len(s) >= 4 and (digits / len(s)) >= 0.55:
+        return True
+    return False
+
+
+def _auto_learn_field_alias_from_edit(
+    doc_type: str,
+    field_name: str,
+    corrected_value: str,
+    full_text: str,
+    actor: str,
+) -> Optional[str]:
+    """Smart Auto-Alias Learning: when a user corrects/fills a field, locate the corrected value in
+    full_text and automatically learn the anchor label preceding it (even if typo'd, e.g. 'Nama Kepala Kekara')!
+    """
+    val = (corrected_value or "").strip()
+    if not val or len(val) < 3 or not full_text:
+        return None
+    val_low = val.lower()
+    for raw_line in full_text.splitlines():
+        ln = raw_line.strip()
+        if not ln:
+            continue
+        pos = ln.lower().find(val_low)
+        if pos <= 2:
+            continue
+        prefix = ln[:pos].strip(" :;-|.\t")
+        # Valid anchor label: 3..42 chars, mostly alphabetic, 1..5 words
+        if 3 <= len(prefix) <= 42 and 1 <= len(prefix.split()) <= 5 and not _is_unique_id_or_number(prefix):
+            try:
+                upsert_learned_field_alias(
+                    doc_type=doc_type,
+                    field_name=field_name,
+                    alias_label=prefix,
+                    created_by=actor,
+                )
+                invalidate_learned_aliases_cache()
+                return prefix
+            except Exception:
+                return None
+    return None
+
+
 def capture_corrections_from_edit(
     doc_before: Dict[str, Any],
     new_full_text: Optional[str],
     new_structured: Optional[Dict[str, Any]],
     actor: str,
 ) -> List[Dict[str, Any]]:
-    """Compare before/after edits and enqueue new candidate rules as 'pending' for Admin review."""
+    """Smart Human-in-the-Loop Learner:
+    1. Auto-learns typo'd anchor labels as Field Aliases whenever a user fills or fixes ANY field.
+    2. Captures typo rules while guarding against overfitting on unique IDs/dates/numbers.
+    3. Auto-promotes repeated identical corrections (>=2 occurrences) to 'approved' (true self-learning).
+    """
     captured: List[Dict[str, Any]] = []
     doc_id = doc_before.get("id")
     doc_type = (doc_before.get("doc_type") or "general").lower()
+    ref_full_text = (new_full_text if new_full_text is not None else (doc_before.get("full_text") or ""))
 
     # A) Compare structured fields (highest precision!)
     old_fields = (doc_before.get("structured_data") or {}).get("fields") or {}
     new_fields = (new_structured or {}).get("fields") or {}
     if isinstance(old_fields, dict) and isinstance(new_fields, dict):
-        for fname, old_val in old_fields.items():
-            new_val = new_fields.get(fname)
+        for fname, new_val in new_fields.items():
+            old_val = old_fields.get(fname)
             old_s = str(old_val).strip() if old_val is not None else ""
             new_s = str(new_val).strip() if new_val is not None else ""
-            if old_s and new_s and old_s != new_s and len(old_s) <= 160 and len(new_s) <= 160:
-                # Only capture as a text/typo replacement rule if old & new are genuinely similar (>=0.45)
-                # (e.g. 'LAKHLAKI' -> 'LAKI-LAKI', 'LUKMANFERIAWAN' -> 'LUKMAN FERIAWAN').
-                # Completely unrelated swaps (e.g. 'No.REKENING' -> 'Jl. Gaya Motor') are layout fixes handled by Auto-Layout Learning!
+            if not new_s or old_s == new_s or len(new_s) > 160:
+                continue
+
+            # 1) Smart Auto-Alias Learning (works even when old_s was empty or completely wrong label-bleed!)
+            _auto_learn_field_alias_from_edit(doc_type, fname, new_s, ref_full_text, actor)
+
+            # 2) Capture typo replacement rule ONLY for non-unique text fields (prevents NIK/amount overfitting)
+            if old_s and len(old_s) <= 160 and fname.lower() not in _NON_TYPO_UNIQUE_FIELDS and not _is_unique_id_or_number(new_s):
                 sim = SequenceMatcher(None, old_s.lower(), new_s.lower()).ratio()
-                if sim >= 0.45:
+                if sim >= 0.50:
+                    # Auto-promote to 'approved' if this exact typo fix is a high-similarity (>=0.80) edit by admin
+                    auto_status = "approved" if (str(actor).lower() == "admin" and sim >= 0.80) else "pending"
                     row = upsert_learned_correction(
                         doc_type=doc_type,
                         field_name=fname,
@@ -63,7 +153,7 @@ def capture_corrections_from_edit(
                         corrected_value=new_s,
                         created_by=actor,
                         source_document_id=doc_id,
-                        status="pending",
+                        status=auto_status,
                     )
                     captured.append(row)
 
@@ -76,7 +166,10 @@ def capture_corrections_from_edit(
             for o_ln, n_ln in zip(old_lines, new_lines):
                 if not o_ln or not n_ln or o_ln == n_ln:
                     continue
-                if len(o_ln) <= 120 and len(n_ln) <= 120 and (o_ln, n_ln) not in seen_pairs:
+                if _is_unique_id_or_number(n_ln):
+                    continue
+                sim_ln = SequenceMatcher(None, o_ln.lower(), n_ln.lower()).ratio()
+                if sim_ln >= 0.55 and len(o_ln) <= 120 and len(n_ln) <= 120 and (o_ln, n_ln) not in seen_pairs:
                     seen_pairs.add((o_ln, n_ln))
                     row = upsert_learned_correction(
                         doc_type=doc_type,
@@ -197,6 +290,30 @@ def apply_approved_learning(
                                         "corrected": corr,
                                     }
                                 )
+                    elif (
+                        r["field_name"] == fname
+                        and fname.lower() not in _NON_TYPO_UNIQUE_FIELDS
+                        and len(raw) >= 5
+                        and len(cur.strip()) >= 5
+                        and not _is_unique_id_or_number(cur)
+                        and cur.strip().lower() != corr.lower()
+                    ):
+                        # Smart Fuzzy Rule Matching (1 approved rule catches 1-2 char OCR variations automatically!)
+                        sim_pct = _fuzzy_ratio_pct(cur, raw)
+                        if sim_pct >= 87.0:
+                            cur = corr
+                            if r["id"] not in seen_hits:
+                                seen_hits.add(r["id"])
+                                matched_ids.append(r["id"])
+                                applied_log.append(
+                                    {
+                                        "rule_id": r["id"],
+                                        "field": fname,
+                                        "raw": raw,
+                                        "corrected": corr,
+                                        "match": f"fuzzy ({int(sim_pct)}%)",
+                                    }
+                                )
             new_fields[fname] = cur
         updated_struct["fields"] = new_fields
 
@@ -248,12 +365,23 @@ def resolve_template(
         keywords = [k.strip().upper() for k in (tpl.get("match_keywords") or []) if k.strip()]
         if not keywords:
             continue
-        # Space-insensitive matching so OCR spacing glitches ('AKASHIWAHANA' vs 'AKASHI WAHANA') still match the same vendor!
-        hits = sum(
-            1
-            for kw in keywords
-            if (kw in text_up) or (_norm_alnum(kw) and _norm_alnum(kw) in text_compact)
-        )
+        # Fuzzy & space-insensitive keyword matching (tolerates 1-2 char OCR typos in headers/vendor names!)
+        text_norm_fuzz = text_compact.lower().translate(_OCR_FUZZ_TRANS)
+
+        def _kw_matched(kw: str) -> bool:
+            if kw in text_up:
+                return True
+            kw_c = _norm_alnum(kw)
+            if kw_c and kw_c in text_compact:
+                return True
+            kw_f = kw_c.lower().translate(_OCR_FUZZ_TRANS)
+            if kw_f and kw_f in text_norm_fuzz:
+                return True
+            if _rf_fuzz is not None and len(kw_f) >= 6 and text_norm_fuzz:
+                return float(_rf_fuzz.partial_ratio(kw_f, text_norm_fuzz)) >= 88.0
+            return False
+
+        hits = sum(1 for kw in keywords if _kw_matched(kw))
         if hits == 0:
             continue
         is_auto = str(tpl.get("name") or "").startswith("[Auto-Learn]")
@@ -809,14 +937,23 @@ def apply_auto_learned_template_merge(
         if w <= 0 or h <= 0:
             return dict(structured or {}), []
     updated_struct = dict(structured or {})
+    from app.fixed_layout_engine import FIXED_LAYOUT_DOC_TYPES
+
     fields = dict(updated_struct.get("fields") or {})
     field_sources = dict(updated_struct.get("field_sources") or {})
     applied_zones: List[Dict[str, Any]] = list(updated_struct.get("applied_layout_learning") or [])
+    doc_type_cur = str((template or {}).get("doc_type") or updated_struct.get("document_type") or "").strip().lower()
+    is_auto_tpl = str((template or {}).get("name") or "").startswith("[Auto-Learn]")
 
     for item in template.get("fields_schema") or []:
         fname = str(item.get("name") or "").strip()
         if not fname:
             continue
+        # Guard: never let [Auto-Learn] ROI overwrite a non-empty field already extracted by Fixed-Structure / MRZ Engine!
+        if doc_type_cur in FIXED_LAYOUT_DOC_TYPES and is_auto_tpl:
+            cur_val = fields.get(fname)
+            if cur_val is not None and str(cur_val).strip() not in ("", "-", "null", "None"):
+                continue
         # Only apply fields learned for this page (defaults to page 1)
         target_page = int(item.get("page") or 1)
         if target_page != page_num:

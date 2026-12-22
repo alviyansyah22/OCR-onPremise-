@@ -1434,6 +1434,7 @@
                       <button type="button" class="btn btn-outline btn-xs wf-add-dest" data-dest-type="sql">+ 🗄️ Database SQL</button>
                       <button type="button" class="btn btn-outline btn-xs wf-add-dest" data-dest-type="folder">+ 📂 Folder / NAS</button>
                       <button type="button" class="btn btn-outline btn-xs wf-add-dest" data-dest-type="webhook">+ 🌐 REST API / ERP</button>
+                      <button type="button" class="btn btn-outline btn-xs wf-add-dest" data-dest-type="dms">+ 🗂️ Enterprise DMS</button>
                     </div>
                   </div>
                   <div id="wfDestinationsContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
@@ -1663,6 +1664,237 @@
               </div>
             </div>
           </div>
+
+          <!-- Card 4: Enterprise DMS / ECM Auto-Sync Connector (Pull -> OCR -> Push Back) -->
+          <div class="panel mt-md" id="dmsConnectorPanel">
+            <!-- Header + Live Status Badge -->
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px;padding-bottom:14px;border-bottom:1px solid var(--border, #e2e8f0);">
+              <div>
+                <h2 class="panel-title" style="margin-bottom:4px;">🗂️ Enterprise DMS / ECM Auto-Sync Connector</h2>
+                <p class="subtitle" style="margin:0;">Sinkronisasi otomatis 2-arah antara sistem DMS / ECM kantor Anda dan Engine OCR On-Premise tanpa perlu upload ulang manual.</p>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="dmsStatusBadge" class="badge" style="font-size:12px;padding:5px 10px;">Nonaktif</span>
+              </div>
+            </div>
+
+            <!-- Visual 4-Step Flow Pill Bar -->
+            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(175px, 1fr));gap:8px;margin-top:14px;">
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:9px 12px;font-size:12px;">
+                <div style="font-weight:700;color:#1e293b;">1. Upload di DMS</div>
+                <div style="color:#64748b;font-size:11px;margin-top:2px;">User unggah scan/PDF berstatus antrean</div>
+              </div>
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:9px 12px;font-size:12px;">
+                <div style="font-weight:700;color:#1e293b;">2. Tarik File (Pull)</div>
+                <div style="color:#64748b;font-size:11px;margin-top:2px;">OCR otomatis ambil file via REST API</div>
+              </div>
+              <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:9px 12px;font-size:12px;">
+                <div style="font-weight:700;color:#1e293b;">3. Proses OCR Lokal</div>
+                <div style="color:#64748b;font-size:11px;margin-top:2px;">Ekstraksi metadata &amp; Searchable PDF</div>
+              </div>
+              <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:9px 12px;font-size:12px;">
+                <div style="font-weight:700;color:#166534;">4. Kirim Balik (Push)</div>
+                <div style="color:#15803d;font-size:11px;margin-top:2px;">Isi metadata DMS &amp; ubah status Selesai</div>
+              </div>
+            </div>
+
+            <!-- Mini KPI Strip -->
+            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(160px, 1fr));gap:10px;margin-top:12px;">
+              <div class="ops-kpi-card" style="padding:10px 12px;">
+                <div id="dmsKpiSynced" class="ops-kpi-val" style="font-size:18px;color:#15803d;">0</div>
+                <div class="ops-kpi-lbl">Dokumen Tersinkron</div>
+              </div>
+              <div class="ops-kpi-card" style="padding:10px 12px;">
+                <div id="dmsKpiFailed" class="ops-kpi-val" style="font-size:18px;color:#b91c1c;">0</div>
+                <div class="ops-kpi-lbl">Gagal Sinkron</div>
+              </div>
+              <div class="ops-kpi-card" style="padding:10px 12px;">
+                <div id="dmsKpiLastPoll" class="ops-kpi-val" style="font-size:12.5px;font-family:var(--font-mono);">Belum pernah</div>
+                <div class="ops-kpi-lbl">Pengecekan Terakhir</div>
+              </div>
+            </div>
+
+            <!-- Section 1: Koneksi Server DMS -->
+            <div style="margin-top:16px;padding:14px 16px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+                <div style="font-weight:700;font-size:13.5px;color:#0f172a;">① Koneksi Server DMS / ECM</div>
+                <label class="perm-check" style="margin:0;padding:5px 10px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;cursor:pointer;">
+                  <input id="dmsEnabled" type="checkbox" />
+                  <span style="font-size:12.5px;"><strong>Aktifkan Auto-Sync Otomatis</strong></span>
+                </label>
+              </div>
+              <div class="settings-grid">
+                <div class="input-group">
+                  <label>Protokol Konektor DMS / ECM</label>
+                  <select id="dmsProvider" class="input-select">
+                    <option value="mfiles_rest">Enterprise DMS REST (Object Check-Out / Check-In)</option>
+                    <option value="generic_rest">Generic DMS / ECM REST API (Standard JSON / PATCH)</option>
+                  </select>
+                </div>
+                <div class="input-group">
+                  <label>URL Server DMS REST API</label>
+                  <input id="dmsBaseUrl" type="text" placeholder="http://192.168.1.50/REST atau https://dms.kantor.local/REST" />
+                  <small class="muted" style="font-size:11px;margin-top:3px;">Pastikan memakai protokol <code>http://</code> atau <code>https://</code> dan port aktif web server DMS.</small>
+                </div>
+                <div class="input-group">
+                  <label>Repository / Vault ID (Opsional)</label>
+                  <input id="dmsRepositoryId" type="text" placeholder="{12345678-ABCD-1234-ABCD-1234567890AB}" />
+                </div>
+                <div class="input-group">
+                  <label>Username Service Account DMS</label>
+                  <input id="dmsUser" type="text" placeholder="ocr_service atau Admin" />
+                </div>
+                <div class="input-group">
+                  <label>Password / API Token DMS</label>
+                  <div style="display:flex;gap:6px;">
+                    <input id="dmsPass" type="password" placeholder="Kosongkan jika tidak mengubah" style="flex:1;" />
+                    <button id="toggleDmsPassBtn" type="button" class="btn btn-outline btn-sm" title="Tampilkan / Sembunyikan Password" style="min-width:40px;">👁️</button>
+                  </div>
+                </div>
+                <div class="input-group">
+                  <label>Keamanan &amp; Output File</label>
+                  <div style="display:flex;gap:14px;align-items:center;min-height:38px;padding:0 4px;">
+                    <label class="check-item" style="cursor:pointer;"><input id="dmsVerifySsl" type="checkbox" /><span>Verifikasi SSL</span></label>
+                    <label class="check-item" style="cursor:pointer;"><input id="dmsUploadPdf" type="checkbox" /><span>Upload Searchable PDF</span></label>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section 2: Aturan Antrean & Engine OCR -->
+            <div style="margin-top:14px;padding:14px 16px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
+              <div style="font-weight:700;font-size:13.5px;color:#0f172a;margin-bottom:12px;">② Aturan Antrean Dokumen &amp; Engine OCR</div>
+              <div class="settings-grid">
+                <div class="input-group">
+                  <label>Engine OCR &amp; Mode Klasifikasi</label>
+                  <div style="display:flex;gap:8px;">
+                    <select id="dmsEngine" class="input-select" style="flex:1;">
+                      <option value="hybrid">Hybrid 3-Way (Akurasi Tertinggi)</option>
+                      <option value="paddleocr">PaddleOCR (Cepat CPU)</option>
+                      <option value="tesseract">Tesseract (ind+eng)</option>
+                      <option value="doctr">DocTR (ONNX)</option>
+                    </select>
+                    <select id="dmsDocType" class="input-select" style="max-width:155px;">
+                      <option value="auto">Auto-Deteksi</option>
+                      <option value="ktp">KTP</option>
+                      <option value="npwp">NPWP</option>
+                      <option value="kk">KK</option>
+                      <option value="paspor">Paspor</option>
+                      <option value="invoice">Invoice</option>
+                      <option value="faktur_pajak">Faktur Pajak</option>
+                      <option value="kontrak">Kontrak / PKS</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="input-group">
+                  <label>Interval Pengecekan Otomatis (detik)</label>
+                  <input id="dmsPollSec" type="number" min="10" max="3600" value="30" />
+                </div>
+                <div class="input-group">
+                  <label>Mode Trigger &amp; Status Antrean DMS</label>
+                  <select id="dmsStatusMode" class="input-select">
+                    <option value="lookup">📋 Field Dropdown / Value List (Pakai ID Item, mis. 2 → 1)</option>
+                    <option value="workflow_state">🔀 Workflow State DMS Saja (State ID Antrean → State ID Selesai)</option>
+                    <option value="text">📝 Field Teks Biasa (Teks Pending → Done)</option>
+                  </select>
+                </div>
+                <div class="input-group" id="dmsSearchPropGroup">
+                  <label id="dmsSearchPropLabel">Property ID Field Status (Value List)</label>
+                  <input id="dmsSearchPropId" type="text" value="1099" placeholder="Mis. 1099 (Property ID Status di DMS)" />
+                </div>
+                <div class="input-group" style="grid-column:1/-1;">
+                  <label id="dmsStatusFlowLabel">Alur Perubahan Nilai Status (ID Antrean → ID Sedang Proses [opsional] → ID Selesai)</label>
+                  <div style="display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:8px;align-items:center;">
+                    <input id="dmsSearchVal" type="text" value="2" placeholder="Antrean (mis. 2 = Waiting)" />
+                    <span style="font-weight:700;color:#64748b;">→</span>
+                    <input id="dmsInProgressVal" type="text" value="" placeholder="Sedang Proses / Opsional (mis. 5 = In Progress)" />
+                    <span style="font-weight:700;color:#64748b;">→</span>
+                    <input id="dmsDoneVal" type="text" value="1" placeholder="Selesai (mis. 1 = Process is Complete)" />
+                  </div>
+                  <small id="dmsStatusHint" class="muted" style="font-size:11px;margin-top:4px;">Mode Dropdown / Value List: masukkan angka <strong>ID Item</strong> dari Value List DMS (contoh: <code>2</code> = Waiting, <code>5</code> = In Progress, <code>1</code> = Process is Complete).</small>
+                </div>
+                <div class="input-group" id="dmsWfStateDoneGroup" style="grid-column:1/-1;">
+                  <label>Workflow State ID Selesai <span class="muted" style="font-weight:400;">(Opsional — isi jika selain ubah Status juga ingin memindahkan State Workflow DMS)</span></label>
+                  <input id="dmsWfStateDoneId" type="text" placeholder="Kosongkan jika cukup menggunakan perubahan Status di atas" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Section 3: Pemetaan Metadata Visual + JSON -->
+            <div style="margin-top:14px;padding:14px 16px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
+              <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+                <div>
+                  <div style="font-weight:700;font-size:13.5px;color:#0f172a;">③ Pemetaan Metadata (Field OCR → Property / Field ID DMS)</div>
+                  <div class="muted" style="font-size:11.5px;">Tentukan field hasil OCR mana yang akan diisikan ke Property ID DMS secara otomatis.</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button id="fillDmsPresetBtn" type="button" class="btn btn-outline btn-xs">✨ Isi Contoh Mapping</button>
+                  <button id="toggleDmsJsonBtn" type="button" class="btn btn-outline btn-xs">{ } Mode JSON Lanjutan</button>
+                </div>
+              </div>
+
+              <!-- Master-Detail Visual Mapping Builder (Split per Jenis Dokumen) -->
+              <div id="dmsVisualMapperWrap" style="display:grid;grid-template-columns:250px 1fr;gap:12px;align-items:start;">
+                <!-- Left: Document Class List -->
+                <div style="border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;overflow:hidden;">
+                  <div style="padding:8px;border-bottom:1px solid #e2e8f0;background:#ffffff;">
+                    <input id="dmsMapClassSearch" type="text" placeholder="🔍 Cari jenis dokumen..." style="width:100%;box-sizing:border-box;height:32px;font-size:12px;padding:0 10px;border:1px solid #cbd5e1;border-radius:7px;" />
+                  </div>
+                  <div id="dmsMapClassList" style="max-height:340px;overflow-y:auto;padding:6px;display:flex;flex-direction:column;gap:4px;"></div>
+                </div>
+
+                <!-- Right: Inline Field Mapping for Selected Class -->
+                <div style="border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;overflow:hidden;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;">
+                    <div>
+                      <div id="dmsSelectedClassTitle" style="font-weight:700;font-size:13.5px;color:#0f172a;">Pilih Jenis Dokumen</div>
+                      <div id="dmsSelectedClassSub" class="muted" style="font-size:11.5px;">Isi angka Property / Field ID DMS pada field yang ingin dikirim otomatis. Kosongkan jika tidak perlu.</div>
+                    </div>
+                    <button id="clearDmsClassMapBtn" type="button" class="btn btn-outline btn-xs" style="color:#b91c1c;">🗑️ Reset Class Ini</button>
+                  </div>
+
+                  <div style="max-height:275px;overflow-y:auto;">
+                    <table class="data-table" style="margin:0;">
+                      <thead>
+                        <tr>
+                          <th style="width:45%;">Field Hasil OCR</th>
+                          <th style="width:37%;">Property / Field ID DMS</th>
+                          <th style="width:18%;text-align:center;">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody id="dmsMapTableBody">
+                        <tr><td colspan="3" class="muted" style="text-align:center;padding:18px;">Pilih jenis dokumen di sebelah kiri.</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <!-- Add Extra Field from OCR Metadata Catalog -->
+                  <div style="display:flex;gap:8px;align-items:center;padding:8px 12px;background:#f8fafc;border-top:1px solid #e2e8f0;flex-wrap:wrap;">
+                    <select id="dmsCustomFieldSelect" class="input-select" style="flex:1;min-width:200px;height:32px;font-size:12px;"></select>
+                    <input id="dmsCustomFieldName" type="text" class="hidden" placeholder="Ketik kode field custom..." style="flex:1;min-width:160px;height:32px;font-size:12px;" />
+                    <input id="dmsCustomPropId" type="text" placeholder="Property ID DMS (mis. 1088)" style="width:185px;height:32px;font-size:12px;" />
+                    <button id="addDmsMapRowBtn" type="button" class="btn btn-outline btn-xs" style="height:32px;white-space:nowrap;">+ Tambah</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Advanced Full-Width JSON Editor (Collapsible) -->
+              <div id="dmsJsonEditorWrap" class="hidden" style="margin-top:10px;">
+                <textarea id="dmsFieldMapping" rows="7" style="width:100%;box-sizing:border-box;font-family:var(--font-mono);font-size:12.5px;line-height:1.5;padding:12px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#0f172a;color:#e2e8f0;resize:vertical;" placeholder='{"invoice": {"invoice_number": 1050, "merchant_or_header": 1051, "total": 1052}}'></textarea>
+              </div>
+            </div>
+
+            <!-- Clean Connection & Sync Feedback Alert Box -->
+            <div id="dmsStatusBox" class="hidden" style="margin-top:12px;padding:10px 14px;border-radius:10px;font-size:12.5px;line-height:1.5;"></div>
+            <div id="dmsTestDetailBox" class="hidden" style="margin-top:10px;padding:12px 14px;border-radius:10px;font-size:12.5px;line-height:1.55;"></div>
+
+            <!-- Footer Action Bar -->
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px;padding-top:14px;border-top:1px solid #e2e8f0;">
+              <button id="saveDmsBtn" class="btn btn-primary btn-sm" style="padding:9px 16px;">💾 Simpan Konektor DMS</button>
+              <button id="testDmsBtn" class="btn btn-outline btn-sm" style="padding:9px 16px;">🧪 Tes Koneksi &amp; Cek Repository</button>
+              <button id="pollDmsNowBtn" class="btn btn-outline btn-sm" style="padding:9px 16px;">🔄 Scan &amp; Proses DMS Sekarang</button>
+            </div>
+          </div>
         </section>
       </div>
     </div>
@@ -1862,7 +2094,7 @@
   </div>
 
   <div id="globalToast" class="global-toast hidden"></div>
-  <script src="/static/admin.js?v=20261220a"></script>
+  <script src="/static/admin.js?v=20261222h"></script>
   <script src="/static/help.js?v=20261218a"></script>
 </body>
 </html>
