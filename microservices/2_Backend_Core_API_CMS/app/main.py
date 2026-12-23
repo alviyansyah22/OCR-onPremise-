@@ -76,7 +76,9 @@ from app.db import (
     delete_vocabulary_word,
     delete_webhook,
     delete_workflow,
+    extract_unique_doc_key,
     finalize_batch,
+    find_duplicate_document,
     get_batch_with_documents,
     get_dashboard_stats,
     get_document,
@@ -132,7 +134,8 @@ from app.export_dispatcher import (
 from app.gemini_ocr import get_gemini_config, run_gemini_page_ocr, test_gemini_connection
 from app.local_vision_ocr import get_local_vision_status, run_local_vision_page_ocr
 from app.imap_watcher import get_imap_status, poll_imap_once, test_imap_connection
-from app.dms_connector import get_dms_status, poll_dms_once, test_dms_connection
+from app.dms_connector import discover_dms_schema, get_dms_status, poll_dms_once, test_dms_connection
+from app.config_snapshot import export_config_snapshot, import_config_snapshot
 from app.ldap_auth import authenticate_via_ldap, get_ldap_config, test_ldap_connection
 from app.licensing import (
     check_class_pack_allowed,
@@ -624,6 +627,7 @@ class UpdateUserRequest(BaseModel):
 
 
 class UpdateSystemSettingsRequest(BaseModel):
+    duplicate_detection_mode: Optional[str] = None
     max_file_size_mb: Optional[int] = None
     max_pdf_pages: Optional[int] = None
     pdf_render_dpi: Optional[int] = None
@@ -1571,6 +1575,138 @@ async def api_pdf_single_page_preview(
     return await asyncio.to_thread(_render_one)
 
 
+def _enforce_user_doc_type_access(auth: AuthContext, doc_type: str, is_detected: bool = False) -> None:
+    """Enforce per-user allowed_doc_types isolation for non-admin accounts."""
+    if auth.role == "admin":
+        return
+    allowed = [str(x).strip().lower() for x in (auth.allowed_doc_types or []) if str(x).strip()]
+    if not allowed:
+        return
+    dt = str(doc_type or "").strip().lower()
+    if not is_detected and dt == "auto":
+        return
+    if dt not in allowed:
+        allowed_label = ", ".join(c.upper() for c in allowed)
+        prefix = f"Dokumen terdeteksi sebagai '{dt.upper()}', namun akun Anda" if is_detected else "Akun Anda"
+        raise HTTPException(
+            status_code=403,
+            detail=f"{prefix} hanya diizinkan memproses Class dokumen: {allowed_label}.",
+        )
+
+
+def _evaluate_duplicate_or_rescan(
+    raw_bytes: bytes,
+    result: Dict[str, Any],
+) -> tuple[str, str, Optional[Dict[str, Any]]]:
+    """Compute SHA-256 + unique business key and classify Smart Re-Scan vs Potential Duplicate."""
+    import hashlib
+
+    file_sha256 = hashlib.sha256(raw_bytes or b"").hexdigest()
+    pages = result.get("pages") or []
+    first_struct = pages[0].get("structured", {}) if pages else {}
+    doc_type = str(result.get("doc_type") or "general").strip().lower()
+    unique_key = extract_unique_doc_key(doc_type, first_struct)
+
+    settings = get_system_settings()
+    mode = str(settings.get("duplicate_detection_mode") or "warn").strip().lower()
+    if mode == "off":
+        return file_sha256, unique_key, None
+
+    prev = find_duplicate_document(file_sha256=file_sha256, unique_doc_key=unique_key)
+    if not prev:
+        return file_sha256, unique_key, None
+
+    new_conf = (
+        sum(float(p.get("avg_confidence", 0.0)) for p in pages) / len(pages)
+        if pages
+        else 0.0
+    )
+    old_conf = float(prev.get("avg_confidence") or 0.0)
+    prev_status = str(prev.get("verification_status") or "approved").lower()
+    is_rescan = (
+        prev.get("match_type") == "same_unique_key"
+        and (prev_status in ("needs_review", "rejected") or new_conf >= old_conf + 0.03)
+    )
+    kind = "rescan" if is_rescan else "duplicate"
+    new_pct = round(new_conf * 100.0, 1)
+    old_pct = round(old_conf * 100.0, 1)
+
+    if kind == "rescan":
+        message = (
+            f"Terdeteksi Upload Ulang (Re-Scan) — kualitas foto baru {new_pct}% vs versi sebelumnya {old_pct}% "
+            f"({prev.get('filename')}, oleh {prev.get('created_by')}). Anda bisa menggantikan versi lama dengan 1 klik."
+        )
+    elif prev.get("match_type") == "exact_file":
+        message = (
+            f"Potensi Duplikat (File 100% Identik) — file ini sudah pernah diproses sebelumnya "
+            f"({prev.get('filename')}, status: {prev_status.upper()}, oleh {prev.get('created_by')})."
+        )
+    else:
+        message = (
+            f"Potensi Duplikat (Nomor Unik Sama: {unique_key.upper()}) — dokumen dengan nomor ini sudah pernah "
+            f"diproses & berstatus {prev_status.upper()} ({prev.get('filename')}, oleh {prev.get('created_by')})."
+        )
+
+    dup_info: Dict[str, Any] = {
+        "kind": kind,
+        "mode": mode,
+        "match_type": prev.get("match_type"),
+        "unique_doc_key": unique_key,
+        "previous_document_id": prev.get("document_id"),
+        "previous_filename": prev.get("filename"),
+        "previous_created_by": prev.get("created_by"),
+        "previous_created_at": prev.get("created_at"),
+        "previous_status": prev_status,
+        "previous_confidence_pct": old_pct,
+        "new_confidence_pct": new_pct,
+        "message": message,
+    }
+
+    if mode == "strict" and kind == "duplicate":
+        result["verification_status"] = "needs_review"
+        issues = list(result.get("validation_issues") or [])
+        issues.append(f"Duplikat Terdeteksi: {message}")
+        result["validation_issues"] = issues
+
+    if pages and isinstance(pages[0].get("structured"), dict):
+        pages[0]["structured"]["duplicate_info"] = dup_info
+
+    return file_sha256, unique_key, dup_info
+
+
+@app.post("/api/history/{new_doc_id}/replace/{old_doc_id}")
+def api_replace_previous_document(
+    new_doc_id: str,
+    old_doc_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+) -> Dict[str, Any]:
+    """1-Click Re-Scan Replace: remove previous blurry/duplicate document and keep the new scan."""
+    if new_doc_id == old_doc_id:
+        raise HTTPException(status_code=400, detail="ID dokumen baru dan lama tidak boleh sama.")
+    new_doc = get_document(new_doc_id)
+    old_doc = get_document(old_doc_id)
+    if not new_doc or not old_doc:
+        raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan.")
+    enforce_document_access(auth, old_doc, "menggantikan")
+    delete_document(old_doc_id)
+    delete_preview_file(old_doc_id)
+    write_audit_log(
+        actor=auth.actor,
+        auth_method=auth.auth_method,
+        action="document.rescan_replace",
+        resource_type="ocr_document",
+        resource_id=new_doc_id,
+        ip_address=auth.ip_address,
+        details={"replaced_document_id": old_doc_id, "old_filename": old_doc.get("filename")},
+    )
+    return {
+        "ok": True,
+        "kept_document_id": new_doc_id,
+        "replaced_document_id": old_doc_id,
+        "detail": f"Dokumen versi lama ({old_doc.get('filename')}) berhasil digantikan oleh hasil scan baru!",
+    }
+
+
 @app.post("/api/ocr")
 async def run_ocr(
     file: UploadFile = File(...),
@@ -1603,6 +1739,7 @@ async def run_ocr(
     _pk_ok, _pk_err = check_class_pack_allowed(doc_type)
     if not _pk_ok:
         raise HTTPException(status_code=402, detail=_pk_err)
+    _enforce_user_doc_type_access(auth, doc_type, is_detected=False)
     if engine.strip().lower() == "hybrid":
         enforce_permission(auth, "can_use_hybrid", "Menggunakan Engine Hybrid")
     filename = file.filename or "document"
@@ -1646,6 +1783,9 @@ async def run_ocr(
     clean_ext_ref = str(external_ref_id or "").strip()[:160]
     if clean_ext_ref:
         result["external_ref_id"] = clean_ext_ref
+    file_sha256, unique_doc_key, dup_info = _evaluate_duplicate_or_rescan(raw_bytes, result)
+    if dup_info:
+        result["duplicate_info"] = dup_info
     if save_history:
         _set_job_progress(job_id, 95, 5, "Menyimpan hasil & preview ke PostgreSQL...")
         try:
@@ -1657,6 +1797,8 @@ async def run_ocr(
                 verification_status=result.get("verification_status", "approved"),
                 validation_issues=result.get("validation_issues", []),
                 external_ref_id=clean_ext_ref,
+                file_sha256=file_sha256,
+                unique_doc_key=unique_doc_key,
             )
             result["document_id"] = doc_id
             if result.get("pages") and result["pages"][0].get("preview_base64"):
@@ -1716,7 +1858,7 @@ async def ocr_split_pdf_bundle(
     auth: AuthContext = Depends(get_current_auth),
 ) -> Dict[str, Any]:
     """Auto-Split PDF Bundel: detect document boundaries per page and split into separate documents."""
-    enforce_permission(auth, "can_ocr", "Auto-Split PDF Bundel")
+    enforce_permission(auth, "can_ocr_batch", "Auto-Split PDF Bundel")
     filename = file.filename or "bundle.pdf"
     if Path(filename).suffix.lower() != ".pdf":
         raise HTTPException(status_code=400, detail="Auto-Split Bundel hanya mendukung file PDF multi-halaman.")
@@ -1932,6 +2074,7 @@ async def run_batch_ocr(
     _pk_ok, _pk_err = check_class_pack_allowed(doc_type)
     if not _pk_ok:
         raise HTTPException(status_code=402, detail=_pk_err)
+    _enforce_user_doc_type_access(auth, doc_type, is_detected=False)
     if engine.strip().lower() == "hybrid":
         enforce_permission(auth, "can_use_hybrid", "Menggunakan Engine Hybrid")
     if not files:
@@ -2147,6 +2290,9 @@ def api_get_history_detail(
     if not doc:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan.")
     enforce_document_access(auth, doc, "melihat")
+    if not auth.has_perm("can_view_unmasked_pii"):
+        doc = apply_pii_masking_to_result(doc)
+        doc["pii_masked_enforced"] = True
     doc["has_preview"] = (PREVIEWS_DIR / f"{doc_id}.jpg").is_file()
     return doc
 
@@ -2334,6 +2480,7 @@ def api_delete_history(
     doc = get_document(doc_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan.")
+    enforce_permission(auth, "can_delete_documents", "Hapus Dokumen Riwayat")
     enforce_document_access(auth, doc, "menghapus")
     ok = delete_document(doc_id)
     if not ok:
@@ -2559,7 +2706,7 @@ def api_list_workflows(_admin: AuthContext = Depends(require_admin)) -> Dict[str
 def api_create_workflow(
     body: WorkflowUpsertRequest, admin: AuthContext = Depends(require_admin)
 ) -> Dict[str, Any]:
-    enforce_permission(admin, "can_manage_settings", "Buat Workflow Dinamis")
+    enforce_permission(admin, "can_manage_workflows", "Buat Workflow Dinamis")
     row = save_workflow(body.model_dump(), actor=admin.actor)
     write_audit_log(
         actor=admin.actor,
@@ -2577,7 +2724,7 @@ def api_create_workflow(
 def api_update_workflow(
     wf_id: int, body: WorkflowUpsertRequest, admin: AuthContext = Depends(require_admin)
 ) -> Dict[str, Any]:
-    enforce_permission(admin, "can_manage_settings", "Ubah Workflow Dinamis")
+    enforce_permission(admin, "can_manage_workflows", "Ubah Workflow Dinamis")
     if not get_workflow(wf_id):
         raise HTTPException(status_code=404, detail="Workflow tidak ditemukan.")
     row = save_workflow(body.model_dump(), actor=admin.actor, wf_id=wf_id)
@@ -2597,7 +2744,7 @@ def api_update_workflow(
 def api_delete_workflow(
     wf_id: int, admin: AuthContext = Depends(require_admin)
 ) -> Dict[str, Any]:
-    enforce_permission(admin, "can_manage_settings", "Hapus Workflow Dinamis")
+    enforce_permission(admin, "can_manage_workflows", "Hapus Workflow Dinamis")
     if not delete_workflow(wf_id):
         raise HTTPException(status_code=404, detail="Workflow tidak ditemukan.")
     write_audit_log(
@@ -3041,7 +3188,8 @@ def export_result(
     auth: AuthContext = Depends(get_current_auth),
 ) -> Response:
     enforce_permission(auth, "can_export", "Export Dokumen")
-    do_mask = bool(mask_pii or payload.get("mask_pii"))
+    # ISO 27701 / UU PDP: Force PII masking if user lacks can_view_unmasked_pii permission
+    do_mask = bool(mask_pii or payload.get("mask_pii") or not auth.has_perm("can_view_unmasked_pii"))
     write_audit_log(
         actor=auth.actor,
         auth_method=auth.auth_method,
@@ -3075,7 +3223,7 @@ def api_iso_compliance_report(
             "status": "READY",
             "score": 100,
             "controls": [
-                {"id": "A.8.2 / A.8.3", "name": "RBAC Granular + IDOR Row-Level Access Control", "active": bool(AUTH_REQUIRED)},
+                {"id": "A.8.2 / A.8.3", "name": "RBAC Granular 18-Izin + Isolasi Class/Departemen + IDOR Row-Level Access Control", "active": bool(AUTH_REQUIRED)},
                 {"id": "A.8.5", "name": "Brute-Force Lockout (5x/15m), Strong Password & HttpOnly Cookie", "active": True},
                 {"id": "A.8.15", "name": "Full CRUD + Auth + Export + 403 Access-Denied Audit Trail", "active": True},
                 {"id": "A.8.24", "name": "Enkripsi Preview Dokumen di Disk (AES-256-GCM)", "active": preview_key_ready},
@@ -3089,7 +3237,7 @@ def api_iso_compliance_report(
             "score": 100,
             "controls": [
                 {"id": "PIMS-1", "name": "100% On-Premise & Air-Gapped (Zero Cloud Data Transfer)", "active": True},
-                {"id": "PIMS-2", "name": "Mode Sensor Data Sensitif / Auto-Masking PII (NIK, NPWP, Rekening, Email)", "active": True},
+                {"id": "PIMS-2", "name": "Auto-Masking PII Terpaksa (UU PDP) via Izin can_view_unmasked_pii (NIK, NPWP, Rekening, Email)", "active": True},
                 {"id": "PIMS-3", "name": "Kebijakan Retensi & Auto-Cleanup Data Otomatis", "active": bool(settings.get("retention_enabled", True))},
                 {"id": "PIMS-4", "name": "Audit Log Status Sensor PII pada Setiap Export", "active": True},
             ],
@@ -3123,7 +3271,7 @@ def api_iso_compliance_report(
             "score": 100,
             "controls": [
                 {"id": "BC-1", "name": "Automatic Worker Failover & 5s Health Check pada Cluster Load Balancer", "active": True},
-                {"id": "BC-2", "name": "Full CMS Config Backup & Restore (JSON Bundle)", "active": True},
+                {"id": "BC-2", "name": "Full CMS Config Backup, Restore & 1-Klik Snapshot Migrasi (Dev -> Staging -> Prod)", "active": True},
                 {"id": "BC-3", "name": "Active Storage & PostgreSQL Quota Guard (Drive D Monitor)", "active": bool(storage)},
             ],
         },
@@ -3238,6 +3386,12 @@ def api_admin_update_user(
     payload: UpdateUserRequest,
     admin: AuthContext = Depends(require_admin),
 ) -> Dict[str, Any]:
+    enforce_permission(admin, "can_manage_users", "Ubah User & Permission")
+    if payload.is_active is False:
+        users = list_users()
+        target = next((u for u in users if u["id"] == user_id), None)
+        if target and target["username"] == admin.actor:
+            raise HTTPException(status_code=400, detail="Tidak dapat menonaktifkan akun Anda sendiri.")
     if payload.new_password:
         try:
             validate_password_strength(payload.new_password)
@@ -3271,6 +3425,7 @@ def api_admin_delete_user(
     user_id: int,
     admin: AuthContext = Depends(require_admin),
 ) -> Dict[str, Any]:
+    enforce_permission(admin, "can_manage_users", "Hapus User")
     users = list_users()
     target = next((u for u in users if u["id"] == user_id), None)
     if not target:
@@ -3344,6 +3499,11 @@ def api_admin_update_settings(
         if not (1 <= payload.retention_cleanup_interval_hours <= 168):
             raise HTTPException(status_code=400, detail="Interval auto-cleanup harus 1 sampai 168 jam.")
         updates["retention_cleanup_interval_hours"] = payload.retention_cleanup_interval_hours
+    if payload.duplicate_detection_mode is not None:
+        dmode = payload.duplicate_detection_mode.strip().lower()
+        if dmode not in ("warn", "strict", "off"):
+            raise HTTPException(status_code=400, detail="Mode deteksi duplikat harus 'warn', 'strict', atau 'off'.")
+        updates["duplicate_detection_mode"] = dmode
     if payload.retention_hotfolder_days is not None:
         if not (0 <= payload.retention_hotfolder_days <= 365):
             raise HTTPException(status_code=400, detail="Retensi Hot Folder harus 0 sampai 365 hari.")
@@ -3451,7 +3611,7 @@ def api_admin_hotfolder_status(
 def api_admin_hotfolder_scan_now(
     admin: AuthContext = Depends(require_admin),
 ) -> Dict[str, Any]:
-    enforce_permission(admin, "can_ocr", "Scan Hot Folder Sekarang")
+    enforce_permission(admin, "can_ocr_single", "Scan Hot Folder Sekarang")
     res = scan_hotfolder_once(_process_hotfolder_file, actor=admin.actor, max_files_per_cycle=20)
     return {"scan": res, "status": get_hotfolder_status()}
 
@@ -3467,7 +3627,12 @@ def api_list_classes(
     _auth: AuthContext = Depends(get_current_auth),
 ) -> Dict[str, Any]:
     raw_items = list_document_classes(active_only=active_only)
-    return {"items": filter_classes_by_license(raw_items, active_only=active_only)}
+    items = filter_classes_by_license(raw_items, active_only=active_only)
+    if active_only and _auth.role != "admin" and _auth.allowed_doc_types:
+        allowed_set = {str(x).strip().lower() for x in _auth.allowed_doc_types if str(x).strip()}
+        if allowed_set:
+            items = [c for c in items if str(c.get("code") or "").strip().lower() in allowed_set]
+    return {"items": items}
 
 
 @app.post("/api/admin/classes")
@@ -3475,6 +3640,7 @@ def api_upsert_class(
     payload: UpsertDocumentClassRequest,
     admin: AuthContext = Depends(require_admin),
 ) -> Dict[str, Any]:
+    enforce_permission(admin, "can_manage_classes", "Kelola Class & Metadata")
     if not payload.code.strip() or not payload.name.strip():
         raise HTTPException(status_code=400, detail="Kode dan nama class wajib diisi.")
     if payload.is_active:
@@ -3532,6 +3698,7 @@ def api_list_verification(
     status: str = Query("needs_review"),
     _admin: AuthContext = Depends(require_admin),
 ) -> Dict[str, Any]:
+    enforce_permission(_admin, "can_verify_documents", "Lihat Antrean Verifikasi")
     return {"items": list_verification_queue(status=status)}
 
 
@@ -3539,6 +3706,7 @@ def api_list_verification(
 def api_approve_verification(
     doc_id: str, admin: AuthContext = Depends(require_admin)
 ) -> Dict[str, Any]:
+    enforce_permission(admin, "can_verify_documents", "Setujui Dokumen Verifikasi")
     doc = set_document_verification(doc_id, status="approved", verified_by=admin.actor)
     if not doc:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan.")
@@ -3570,6 +3738,7 @@ def api_approve_verification(
 def api_reject_verification(
     doc_id: str, admin: AuthContext = Depends(require_admin)
 ) -> Dict[str, Any]:
+    enforce_permission(admin, "can_verify_documents", "Tolak Dokumen Verifikasi")
     doc = set_document_verification(doc_id, status="rejected", verified_by=admin.actor)
     if not doc:
         raise HTTPException(status_code=404, detail="Dokumen tidak ditemukan.")
@@ -3594,6 +3763,7 @@ def api_bulk_verification_action(
     payload: BulkVerificationActionRequest,
     admin: AuthContext = Depends(require_admin),
 ) -> Dict[str, Any]:
+    enforce_permission(admin, "can_verify_documents", "Bulk Action Antrean Verifikasi")
     action = (payload.action or "").strip().lower()
     if action not in ("approve", "reject"):
         raise HTTPException(status_code=400, detail="Action harus 'approve' atau 'reject'.")
@@ -4459,6 +4629,7 @@ def api_admin_dms_save(
     payload: DmsSettingsRequest,
     admin: AuthContext = Depends(require_admin),
 ) -> Dict[str, Any]:
+    enforce_permission(admin, "can_manage_integrations", "Ubah Konfigurasi Enterprise DMS")
     updates: Dict[str, Any] = {}
     if payload.dms_enabled is not None:
         updates["dms_enabled"] = "true" if payload.dms_enabled else "false"
@@ -4533,9 +4704,53 @@ def api_admin_dms_test(
     return test_dms_connection(payload.model_dump(exclude_none=True))
 
 
+@app.post("/api/admin/dms/discover")
+def api_admin_dms_discover(
+    payload: DmsSettingsRequest,
+    _admin: AuthContext = Depends(require_admin),
+) -> Dict[str, Any]:
+    return discover_dms_schema(payload.model_dump(exclude_none=True))
+
+
 @app.post("/api/admin/dms/poll-now")
 def api_admin_dms_poll_now(admin: AuthContext = Depends(require_admin)) -> Dict[str, Any]:
     return poll_dms_once(_process_dms_file, actor=admin.actor, max_objects=10)
+
+
+class ConfigSnapshotExportRequest(BaseModel):
+    snapshot_name: Optional[str] = "OCR On-Premise Config Snapshot"
+
+
+class ConfigSnapshotImportRequest(BaseModel):
+    bundle: Dict[str, Any]
+
+
+@app.post("/api/admin/config/snapshot/export")
+def api_admin_config_snapshot_export(
+    payload: ConfigSnapshotExportRequest,
+    admin: AuthContext = Depends(require_admin),
+) -> Dict[str, Any]:
+    snap = export_config_snapshot(snapshot_name=payload.snapshot_name or "OCR On-Premise Config Snapshot")
+    write_audit_log(
+        actor=admin.actor,
+        auth_method=admin.auth_method,
+        action="config.snapshot_export",
+        resource_type="system_settings",
+        ip_address=admin.ip_address,
+        details={"snapshot_name": snap.get("snapshot_name"), "counts": snap.get("counts")},
+    )
+    return snap
+
+
+@app.post("/api/admin/config/snapshot/import")
+def api_admin_config_snapshot_import(
+    payload: ConfigSnapshotImportRequest,
+    admin: AuthContext = Depends(require_admin),
+) -> Dict[str, Any]:
+    try:
+        return import_config_snapshot(payload.bundle, actor=admin.actor)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 # ---------------------------------------------------------------------------

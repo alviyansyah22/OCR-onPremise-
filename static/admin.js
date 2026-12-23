@@ -112,6 +112,7 @@
         const meRes = await apiFetch("/api/auth/me");
         const me = await meRes.json();
         adminUserLabel.textContent = me.actor;
+        if (typeof applyAdminSidebarPermissions === "function") applyAdminSidebarPermissions(me.permissions || {});
         const avEl = document.querySelector(".cms-user-avatar");
         if (avEl && me.actor) avEl.textContent = String(me.actor).trim().charAt(0).toUpperCase() || "A";
         if (me.role !== "admin") {
@@ -1592,15 +1593,58 @@
   let usersCache = [];
   let editingPermUserId = null;
 
+  function applyAdminSidebarPermissions(perms) {
+    if (!perms || typeof perms !== "object") return;
+    const secPermMap = {
+      verification: "can_verify_documents",
+      history: "can_view_history",
+      batches: "can_view_history",
+      deliveries: "can_view_history",
+      classes: "can_manage_classes",
+      workflows: "can_manage_workflows",
+      templates: "can_manage_templates",
+      learning: "can_approve_learning",
+      vocabulary: "can_approve_learning",
+      enterprise: "can_manage_integrations",
+      webhooks: "can_manage_integrations",
+      apikeys: "can_manage_api_keys",
+      users: "can_manage_users",
+      audit: "can_view_audit",
+      settings: "can_manage_settings",
+    };
+    document.querySelectorAll(".cms-nav-item[data-section]").forEach((btn) => {
+      const sec = btn.getAttribute("data-section");
+      const reqPerm = secPermMap[sec];
+      if (reqPerm && perms[reqPerm] === false) {
+        btn.classList.add("hidden");
+      } else {
+        btn.classList.remove("hidden");
+      }
+    });
+  }
+
   const PRESET_OPERATOR = {
-    can_ocr_single: true, can_ocr_batch: true, can_edit_result: true, can_export: true, can_use_hybrid: true,
-    can_view_history: false, can_approve_learning: false, can_manage_templates: false,
-    can_manage_users: false, can_manage_settings: false, can_manage_api_keys: false, can_view_audit: false,
+    can_ocr_single: true, can_ocr_batch: true, can_edit_result: true, can_export: true, can_use_hybrid: true, can_view_unmasked_pii: true,
+    can_view_history: false, can_verify_documents: false, can_delete_documents: false,
+    can_manage_classes: false, can_manage_workflows: false, can_manage_templates: false, can_approve_learning: false,
+    can_manage_integrations: false, can_manage_users: false, can_manage_settings: false, can_manage_api_keys: false, can_view_audit: false,
+  };
+  const PRESET_VERIFIER = {
+    ...PRESET_OPERATOR,
+    can_view_history: true, can_verify_documents: true, can_delete_documents: false,
+    can_approve_learning: true, can_view_audit: true,
+  };
+  const PRESET_AUDITOR = {
+    can_ocr_single: false, can_ocr_batch: false, can_edit_result: false, can_export: true, can_use_hybrid: false, can_view_unmasked_pii: false,
+    can_view_history: true, can_verify_documents: false, can_delete_documents: false,
+    can_manage_classes: false, can_manage_workflows: false, can_manage_templates: false, can_approve_learning: false,
+    can_manage_integrations: false, can_manage_users: false, can_manage_settings: false, can_manage_api_keys: false, can_view_audit: true,
   };
   const PRESET_ADMIN = {
-    can_ocr_single: true, can_ocr_batch: true, can_edit_result: true, can_export: true, can_use_hybrid: true,
-    can_view_history: true, can_approve_learning: true, can_manage_templates: true,
-    can_manage_users: true, can_manage_settings: true, can_manage_api_keys: true, can_view_audit: true,
+    can_ocr_single: true, can_ocr_batch: true, can_edit_result: true, can_export: true, can_use_hybrid: true, can_view_unmasked_pii: true,
+    can_view_history: true, can_verify_documents: true, can_delete_documents: true,
+    can_manage_classes: true, can_manage_workflows: true, can_manage_templates: true, can_approve_learning: true,
+    can_manage_integrations: true, can_manage_users: true, can_manage_settings: true, can_manage_api_keys: true, can_view_audit: true,
   };
 
   function setPermCheckboxes(perms) {
@@ -1622,49 +1666,196 @@
     return `${active}/${total} izin (${tags.join(", ") || "Terbatas"})`;
   }
 
-  async function loadUsers() {
-    const res = await apiFetch("/api/admin/users");
-    const data = await res.json();
-    usersCache = data.items || [];
+  function generateStrongPassword() {
+    const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$";
+    let pw = "Ocr";
+    for (let i = 0; i < 8; i++) pw += chars[Math.floor(Math.random() * chars.length)];
+    return pw + "9!";
+  }
+
+  async function ensureUserClassCatalog() {
+    if (Array.isArray(window.__ocrClassCatalog) && window.__ocrClassCatalog.length) return window.__ocrClassCatalog;
+    try {
+      const r = await apiFetch("/api/classes?active_only=false");
+      if (r.ok) {
+        const d = await r.json();
+        window.__ocrClassCatalog = d.items || [];
+      }
+    } catch {}
+    return window.__ocrClassCatalog || [];
+  }
+
+  function renderClassChipsInto(containerId, selectedCodes = []) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    const sel = new Set((selectedCodes || []).map((c) => String(c).toLowerCase()));
+    const items = window.__ocrClassCatalog || [];
+    el.innerHTML = items.length
+      ? items.map((c) => `
+          <label class="check-item" style="font-size:11.5px;padding:4px 9px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;cursor:pointer;">
+            <input type="checkbox" class="user-cls-chip-cb" value="${escapeHtml(c.code)}" ${sel.has(String(c.code).toLowerCase()) ? "checked" : ""} />
+            <span>${escapeHtml(c.icon || "📄")} ${escapeHtml(c.name)}</span>
+          </label>`).join("")
+      : `<span class="muted" style="font-size:11.5px;">Belum ada daftar Class.</span>`;
+  }
+
+  function renderUsersTable() {
+    const q = (document.getElementById("usersSearchInput")?.value || "").trim().toLowerCase();
+    const rFilt = (document.getElementById("usersRoleFilter")?.value || "").trim().toLowerCase();
+    const sFilt = (document.getElementById("usersStatusFilter")?.value || "").trim().toLowerCase();
+
+    const filtered = usersCache.filter((u) => {
+      if (rFilt && (u.role || "").toLowerCase() !== rFilt) return false;
+      if (sFilt === "active" && !u.is_active) return false;
+      if (sFilt === "inactive" && u.is_active) return false;
+      if (q) {
+        const hay = `${u.username || ""} ${u.full_name || ""} ${u.department || ""} ${(u.allowed_doc_types || []).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
     usersTableBody.innerHTML = "";
-    usersCache.forEach((u) => {
+    if (!filtered.length) {
+      usersTableBody.innerHTML = `<tr><td colspan="7" class="muted" style="text-align:center;padding:22px;">Tidak ada akun user yang cocok dengan filter.</td></tr>`;
+      return;
+    }
+
+    filtered.forEach((u) => {
       const tr = document.createElement("tr");
+      const initials = (u.full_name || u.username || "U").trim().slice(0, 2).toUpperCase();
+      const avatarBg = u.role === "admin" ? "linear-gradient(135deg,#f59e0b,#d97706)" : "linear-gradient(135deg,#4f46e5,#2563eb)";
+      const perms = u.permissions || {};
+      const activePerms = Object.values(perms).filter(Boolean).length;
+      const totalPerms = Math.max(12, Object.keys(perms).length);
+      const pct = Math.min(100, Math.round((activePerms / totalPerms) * 100));
+      const allowedCls = Array.isArray(u.allowed_doc_types) && u.allowed_doc_types.length
+        ? u.allowed_doc_types.slice(0, 4).map((c) => `<span class="badge" style="background:#eef2ff;color:#3730a3;font-size:10.5px;margin:1px;">${escapeHtml(String(c).toUpperCase())}</span>`).join("")
+          + (u.allowed_doc_types.length > 4 ? ` <span class="muted" style="font-size:10.5px;">+${u.allowed_doc_types.length - 4}</span>` : "")
+        : `<span class="badge badge-ok" style="font-size:10.5px;">🌐 Semua Class</span>`;
+
       tr.innerHTML = `
-        <td>${u.id}</td>
-        <td><strong>${escapeHtml(u.username)}</strong></td>
-        <td>${escapeHtml(u.full_name || "—")}</td>
         <td>
-          <span class="badge ${u.role === "admin" ? "badge-warn" : ""}">${escapeHtml(u.role.toUpperCase())}</span>
-          <div style="font-size:11px;color:#475569;margin-top:3px;">🏢 ${escapeHtml(u.department || "ALL")}${u.allowed_doc_types && u.allowed_doc_types.length ? ` • 🏷️ ${escapeHtml(u.allowed_doc_types.join(", "))}` : ""}</div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div style="width:34px;height:34px;border-radius:10px;background:${avatarBg};color:#fff;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${escapeHtml(initials)}</div>
+            <div>
+              <div style="font-weight:700;color:#0f172a;font-size:13px;">${escapeHtml(u.username)} <span class="muted" style="font-weight:400;font-size:11px;">#${u.id}</span></div>
+              <div class="muted" style="font-size:11.5px;">${escapeHtml(u.full_name || "—")}</div>
+            </div>
+          </div>
         </td>
-        <td style="font-size:12px;">${escapeHtml(summarizePermissions(u.permissions))}</td>
-        <td>${u.is_active ? `<span class="badge badge-ok">Aktif</span>` : `<span class="badge badge-err">Nonaktif</span>`}</td>
-        <td>${u.last_login_at ? formatDate(u.last_login_at) : "—"}</td>
-        <td style="white-space:nowrap;">
-          <button class="btn btn-primary btn-sm" data-user-perm="${u.id}">Permission</button>
-          <button class="btn btn-outline btn-sm" data-user-toggle="${u.id}" data-active="${u.is_active}">${u.is_active ? "Nonaktifkan" : "Aktifkan"}</button>
-          <button class="btn btn-danger btn-sm" data-user-del="${u.id}">Hapus</button>
+        <td>
+          <span class="badge ${u.role === "admin" ? "badge-warn" : ""}" style="font-size:10.5px;">${escapeHtml(u.role.toUpperCase())}</span>
+          <div style="font-size:11.5px;color:#475569;margin-top:4px;">🏢 ${escapeHtml(u.department || "ALL")}</div>
+        </td>
+        <td>${allowedCls}</td>
+        <td style="min-width:170px;">
+          <div style="font-size:11.5px;font-weight:600;color:#334155;">${escapeHtml(summarizePermissions(u.permissions))}</div>
+          <div style="height:5px;border-radius:99px;background:#e2e8f0;margin-top:5px;overflow:hidden;">
+            <div style="height:100%;width:${pct}%;background:${u.role === "admin" ? "#f59e0b" : "#4f46e5"};border-radius:99px;"></div>
+          </div>
+        </td>
+        <td>${u.is_active ? `<span class="badge badge-ok">● Aktif</span>` : `<span class="badge badge-err">● Nonaktif</span>`}</td>
+        <td style="font-size:12px;color:#475569;">${u.last_login_at ? formatDate(u.last_login_at) : "Belum pernah"}</td>
+        <td style="white-space:nowrap;text-align:right;">
+          <button class="btn btn-primary btn-xs" data-user-perm="${u.id}">🛡️ Edit &amp; Izin</button>
+          <button class="btn btn-outline btn-xs" data-user-toggle="${u.id}" data-active="${u.is_active}">${u.is_active ? "Nonaktifkan" : "Aktifkan"}</button>
+          <button class="btn btn-danger btn-xs" data-user-del="${u.id}">Hapus</button>
         </td>
       `;
       usersTableBody.appendChild(tr);
     });
   }
 
+  async function loadUsers() {
+    const [res] = await Promise.all([apiFetch("/api/admin/users"), ensureUserClassCatalog()]);
+    const data = await res.json();
+    usersCache = data.items || [];
+
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+    setTxt("userKpiTotal", usersCache.length);
+    setTxt("userKpiActive", usersCache.filter((u) => u.is_active).length);
+    setTxt("userKpiAdmins", usersCache.filter((u) => u.role === "admin").length);
+    setTxt("userKpiOperators", usersCache.filter((u) => u.role !== "admin").length);
+
+    renderClassChipsInto("newUserClassChips", []);
+    renderUsersTable();
+  }
+
+  document.getElementById("usersSearchInput")?.addEventListener("input", renderUsersTable);
+  document.getElementById("usersRoleFilter")?.addEventListener("change", renderUsersTable);
+  document.getElementById("usersStatusFilter")?.addEventListener("change", renderUsersTable);
+
+  const newUserPanel = document.getElementById("newUserFormPanel");
+  document.getElementById("toggleNewUserPanelBtn")?.addEventListener("click", async () => {
+    if (!newUserPanel) return;
+    await ensureUserClassCatalog();
+    renderClassChipsInto("newUserClassChips", []);
+    newUserPanel.classList.toggle("hidden");
+  });
+  document.getElementById("closeNewUserPanelBtn")?.addEventListener("click", () => newUserPanel?.classList.add("hidden"));
+  document.getElementById("cancelNewUserBtn")?.addEventListener("click", () => newUserPanel?.classList.add("hidden"));
+  document.getElementById("newUserAllClassesCb")?.addEventListener("change", (e) => {
+    document.getElementById("newUserClassPickerWrap")?.classList.toggle("hidden", e.target.checked);
+  });
+  document.getElementById("toggleNewUserPassBtn")?.addEventListener("click", () => {
+    const inp = document.getElementById("newUserPassword");
+    if (inp) inp.type = inp.type === "password" ? "text" : "password";
+  });
+  document.getElementById("genNewUserPassBtn")?.addEventListener("click", () => {
+    const inp = document.getElementById("newUserPassword");
+    if (inp) { inp.value = generateStrongPassword(); inp.type = "text"; }
+  });
+
   function openPermModal(userId) {
     const u = usersCache.find((x) => String(x.id) === String(userId));
     if (!u) return;
     editingPermUserId = u.id;
-    permModalTitle.textContent = `Atur Permission — ${u.username}`;
-    permModalMeta.textContent = `${u.full_name || u.username} • Role saat ini: ${u.role.toUpperCase()}`;
+    permModalTitle.textContent = `Edit User & Permission — ${u.username}`;
+    permModalMeta.textContent = `ID #${u.id} • Role saat ini: ${u.role.toUpperCase()} • Departemen: ${u.department || "ALL"}`;
     permRoleSelect.value = u.role;
+    const fnEl = document.getElementById("permFullNameInput");
+    if (fnEl) fnEl.value = u.full_name || "";
+    const dpEl = document.getElementById("permDeptInput");
+    if (dpEl) dpEl.value = u.department || "ALL";
+    const pwEl = document.getElementById("permNewPasswordInput");
+    if (pwEl) { pwEl.value = ""; pwEl.type = "password"; }
+
+    const allowed = Array.isArray(u.allowed_doc_types) ? u.allowed_doc_types : [];
+    const allCb = document.getElementById("permAllClassesCb");
+    const chipsWrap = document.getElementById("permClassChips");
+    if (allCb) allCb.checked = allowed.length === 0;
+    if (chipsWrap) chipsWrap.classList.toggle("hidden", allowed.length === 0);
+    renderClassChipsInto("permClassChips", allowed);
+
     setPermCheckboxes(u.permissions || (u.role === "admin" ? PRESET_ADMIN : PRESET_OPERATOR));
     permModal.classList.remove("hidden");
   }
+
+  document.getElementById("permAllClassesCb")?.addEventListener("change", (e) => {
+    document.getElementById("permClassChips")?.classList.toggle("hidden", e.target.checked);
+  });
+  document.getElementById("togglePermPassBtn")?.addEventListener("click", () => {
+    const inp = document.getElementById("permNewPasswordInput");
+    if (inp) inp.type = inp.type === "password" ? "text" : "password";
+  });
+  document.getElementById("genPermPassBtn")?.addEventListener("click", () => {
+    const inp = document.getElementById("permNewPasswordInput");
+    if (inp) { inp.value = generateStrongPassword(); inp.type = "text"; }
+  });
 
   document.getElementById("closePermModal").addEventListener("click", () => permModal.classList.add("hidden"));
   document.getElementById("presetOperatorBtn").addEventListener("click", () => {
     permRoleSelect.value = "operator";
     setPermCheckboxes(PRESET_OPERATOR);
+  });
+  document.getElementById("presetVerifierBtn")?.addEventListener("click", () => {
+    permRoleSelect.value = "admin";
+    setPermCheckboxes(PRESET_VERIFIER);
+  });
+  document.getElementById("presetAuditorBtn")?.addEventListener("click", () => {
+    permRoleSelect.value = "admin";
+    setPermCheckboxes(PRESET_AUDITOR);
   });
   document.getElementById("presetAdminBtn").addEventListener("click", () => {
     permRoleSelect.value = "admin";
@@ -1676,18 +1867,32 @@
     permModal.querySelectorAll("[data-perm]").forEach((cb) => {
       perms[cb.dataset.perm] = cb.checked;
     });
+    const allCls = Boolean(document.getElementById("permAllClassesCb")?.checked);
+    const allowed_doc_types = allCls
+      ? []
+      : Array.from(document.querySelectorAll("#permClassChips .user-cls-chip-cb:checked")).map((cb) => cb.value);
+    const body = {
+      full_name: (document.getElementById("permFullNameInput")?.value || "").trim(),
+      department: (document.getElementById("permDeptInput")?.value || "ALL").trim() || "ALL",
+      role: permRoleSelect.value,
+      permissions: perms,
+      allowed_doc_types,
+    };
+    const newPw = (document.getElementById("permNewPasswordInput")?.value || "").trim();
+    if (newPw) body.new_password = newPw;
+
     const res = await apiFetch(`/api/admin/users/${editingPermUserId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ role: permRoleSelect.value, permissions: perms }),
+      body: JSON.stringify(body),
     });
     if (res.ok) {
       permModal.classList.add("hidden");
-      showToast("Permission user berhasil disimpan!", "success");
+      showToast("Profil, akses Class & permission user berhasil disimpan!", "success");
       loadUsers();
     } else {
       const err = await res.json();
-      showToast(err.detail || "Gagal menyimpan permission.", "error");
+      showToast(err.detail || "Gagal menyimpan perubahan user.", "error");
     }
   });
 
@@ -1697,9 +1902,11 @@
     const password = document.getElementById("newUserPassword").value;
     const role = document.getElementById("newUserRole").value;
     const department = (document.getElementById("newUserDept")?.value || "ALL").trim() || "ALL";
-    const rawTypes = (document.getElementById("newUserDocTypes")?.value || "").trim();
-    const allowed_doc_types = rawTypes ? rawTypes.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
-    if (!username || password.length < 6) { showToast("Username wajib & password minimal 6 karakter.", "error"); return; }
+    const allCls = Boolean(document.getElementById("newUserAllClassesCb")?.checked);
+    const allowed_doc_types = allCls
+      ? []
+      : Array.from(document.querySelectorAll("#newUserClassChips .user-cls-chip-cb:checked")).map((cb) => cb.value);
+    if (!username || password.length < 8) { showToast("Username wajib & password minimal 8 karakter (huruf + angka).", "error"); return; }
     const res = await apiFetch("/api/admin/users", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1710,6 +1917,7 @@
     document.getElementById("newUserUsername").value = "";
     document.getElementById("newUserFullName").value = "";
     document.getElementById("newUserPassword").value = "";
+    newUserPanel?.classList.add("hidden");
     showToast(`Akun '${data.username}' (${data.role}) berhasil dibuat!`, "success");
     loadUsers();
   });
@@ -1751,6 +1959,8 @@
     document.getElementById("setDefaultEngine").value = s.default_ocr_engine || "paddleocr";
     const wfStrictEl = document.getElementById("setWorkflowStrict");
     if (wfStrictEl) wfStrictEl.checked = s.workflow_strict_export !== false;
+    const dupModeEl = document.getElementById("setDuplicateMode");
+    if (dupModeEl) dupModeEl.value = s.duplicate_detection_mode || "warn";
     const allowed = new Set(s.allowed_extensions || []);
     document.querySelectorAll("#setAllowedExts input[type=checkbox]").forEach((cb) => {
       cb.checked = allowed.has(cb.value);
@@ -1819,6 +2029,7 @@
       pdf_render_dpi: Number(document.getElementById("setPdfDpi").value),
       default_ocr_engine: document.getElementById("setDefaultEngine").value,
       workflow_strict_export: document.getElementById("setWorkflowStrict")?.checked ?? true,
+      duplicate_detection_mode: document.getElementById("setDuplicateMode")?.value || "warn",
       allowed_extensions,
     };
     const res = await apiFetch("/api/admin/settings", {
@@ -5057,6 +5268,227 @@
       dms_field_mapping_json: (document.getElementById("dmsFieldMapping")?.value || "{}").trim(),
     };
   }
+  // Restore missing section comment header for section 8 handled in HTML
+  let cachedDmsDiscovery = null;
+  function normMatchKey(s) {
+    return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+  const DMS_SYNONYM_MAP = {
+    keldesa: ["kelurahan", "desa", "kelurahandesa", "keldesa"],
+    rtrw: ["rtrw", "rt"],
+    tanggallahir: ["tanggallahir", "tgllahir", "dob", "birthdate"],
+    tempatlahir: ["tempatlahir", "birthplace"],
+    jeniskelamin: ["jeniskelamin", "kelamin", "gender", "sex"],
+    statusperkawinan: ["statusperkawinan", "perkawinan", "maritalstatus"],
+    kabupatenkota: ["kabupatenkota", "kabupaten", "kota", "city"],
+    goldarah: ["goldarah", "golongandarah"],
+    namalengkap: ["nama", "namalengkap", "fullname"],
+    nama: ["nama", "namalengkap", "fullname"],
+    invoicenumber: ["invoicenumber", "noinvoice", "nomorinvoice", "invno"],
+    merchantorheader: ["vendorname", "vendor", "supplier", "merchant", "namavendor"],
+    total: ["totalamount", "total", "grandtotal", "jumlah"],
+    nomorfaktur: ["nomorfaktur", "nofaktur", "nsfp"],
+    nonpwp: ["npwp", "nonpwp", "nomornpwp"],
+    nokk: ["nokk", "nomorkk", "kartukeluarga"],
+    nopaspor: ["nopaspor", "nomorpaspor", "passportno"],
+  };
+
+  async function fetchDmsDiscovery(showToastFlag = true) {
+    const res = await apiFetch("/api/admin/dms/discover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(readDmsForm()),
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) {
+      if (showToastFlag) showToast(d.detail || "Gagal memuat schema DMS.", "error", 4500);
+      return null;
+    }
+    cachedDmsDiscovery = d;
+    renderDmsDiscoveryStatusPanel(d);
+    if (showToastFlag) showToast(d.detail || "Schema DMS berhasil dimuat!", "success", 4000);
+    return d;
+  }
+
+  function renderDmsDiscoveryStatusPanel(d) {
+    const panel = document.getElementById("dmsDiscoverStatusPanel");
+    if (!panel) return;
+    const vls = d.status_value_lists || [];
+    const wfs = d.workflows || [];
+    if (!vls.length && !wfs.length) {
+      panel.classList.add("hidden");
+      return;
+    }
+    let html = `<div style="font-weight:700;color:#1e3a8a;margin-bottom:6px;">✨ Status &amp; Workflow Terdeteksi dari DMS (Klik untuk pilih otomatis):</div>`;
+    vls.forEach((vl) => {
+      const itemsHtml = (vl.items || []).map((it) => `
+        <span style="display:inline-flex;align-items:center;gap:3px;background:#fff;border:1px solid #cbd5e1;border-radius:7px;padding:3px 7px;margin:2px;font-size:11.5px;">
+          <strong>${escapeHtml(String(it.id))}</strong>: ${escapeHtml(it.name)}
+          <button type="button" class="btn btn-outline btn-xs dms-set-st" data-slot="search" data-pid="${vl.property_id}" data-val="${it.id}" title="Jadikan Status Antrean" style="padding:1px 5px;font-size:10px;">Antrean</button>
+          <button type="button" class="btn btn-outline btn-xs dms-set-st" data-slot="progress" data-pid="${vl.property_id}" data-val="${it.id}" title="Jadikan Status Proses" style="padding:1px 5px;font-size:10px;">Proses</button>
+          <button type="button" class="btn btn-outline btn-xs dms-set-st" data-slot="done" data-pid="${vl.property_id}" data-val="${it.id}" title="Jadikan Status Selesai" style="padding:1px 5px;font-size:10px;color:#15803d;">Selesai</button>
+        </span>
+      `).join("");
+      html += `<div style="margin-bottom:6px;"><span class="badge" style="background:#dbeafe;color:#1d4ed8;">Property ID ${vl.property_id}: ${escapeHtml(vl.property_name)}</span><div style="margin-top:4px;">${itemsHtml}</div></div>`;
+    });
+    wfs.slice(0, 4).forEach((wf) => {
+      if (!wf.states || !wf.states.length) return;
+      const stHtml = wf.states.map((st) => `
+        <span style="display:inline-flex;align-items:center;gap:3px;background:#fff;border:1px solid #cbd5e1;border-radius:7px;padding:3px 7px;margin:2px;font-size:11.5px;">
+          <strong>${escapeHtml(String(st.id))}</strong>: ${escapeHtml(st.name)}
+          <button type="button" class="btn btn-outline btn-xs dms-set-wf" data-slot="search" data-val="${st.id}" style="padding:1px 5px;font-size:10px;">Antrean</button>
+          <button type="button" class="btn btn-outline btn-xs dms-set-wf" data-slot="done" data-val="${st.id}" style="padding:1px 5px;font-size:10px;color:#15803d;">Selesai</button>
+        </span>
+      `).join("");
+      html += `<div style="margin-top:6px;"><span class="badge" style="background:#f3e8ff;color:#6b21a8;">Workflow: ${escapeHtml(wf.name)}</span><div style="margin-top:4px;">${stHtml}</div></div>`;
+    });
+    panel.innerHTML = html;
+    panel.classList.remove("hidden");
+
+    panel.querySelectorAll(".dms-set-st").forEach((b) => {
+      b.addEventListener("click", () => {
+        const slot = b.getAttribute("data-slot");
+        const pid = b.getAttribute("data-pid");
+        const val = b.getAttribute("data-val");
+        document.getElementById("dmsStatusMode").value = "lookup";
+        document.getElementById("dmsSearchPropId").value = pid;
+        if (slot === "search") document.getElementById("dmsSearchVal").value = val;
+        if (slot === "progress") document.getElementById("dmsInProgressVal").value = val;
+        if (slot === "done") document.getElementById("dmsDoneVal").value = val;
+        syncDmsStatusModeUi();
+        showToast(`Status ${slot.toUpperCase()} diset ke ID ${val} (Property ${pid})!`, "success", 2500);
+      });
+    });
+    panel.querySelectorAll(".dms-set-wf").forEach((b) => {
+      b.addEventListener("click", () => {
+        const slot = b.getAttribute("data-slot");
+        const val = b.getAttribute("data-val");
+        document.getElementById("dmsStatusMode").value = "workflow_state";
+        if (slot === "search") document.getElementById("dmsSearchVal").value = val;
+        if (slot === "done") document.getElementById("dmsDoneVal").value = val;
+        syncDmsStatusModeUi();
+        showToast(`Workflow State ${slot.toUpperCase()} diset ke State ID ${val}!`, "success", 2500);
+      });
+    });
+  }
+
+  document.getElementById("discoverDmsSchemaBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("discoverDmsSchemaBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ Memuat dari DMS..."; }
+    try {
+      await fetchDmsDiscovery(true);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "🔍 Muat Daftar Status & Property dari DMS"; }
+    }
+  });
+
+  document.getElementById("autoMapDmsBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("autoMapDmsBtn");
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ Auto-Mapping..."; }
+    try {
+      const disc = cachedDmsDiscovery || (await fetchDmsDiscovery(false));
+      if (!disc || !disc.properties || !disc.properties.length) {
+        showToast("Tidak ada daftar Property dari DMS. Pastikan URL & kredensial DMS benar.", "warn", 4000);
+        return;
+      }
+      const classes = getDmsClassList();
+      const clsObj = classes.find((c) => c.code === activeDmsMapClass);
+      if (!clsObj) return;
+      const baseFields = clsObj.fields.length
+        ? clsObj.fields
+        : (DMS_FALLBACK_FIELDS[clsObj.code] || DMS_FALLBACK_FIELDS["*"]).map((k) => ({ key: k, label: k.replace(/_/g, " ") }));
+      const dmsProps = disc.properties.filter((p) => p.id >= 1000 || p.id === 0);
+      const cur = parseDmsMappingObj();
+      if (!cur[activeDmsMapClass] || typeof cur[activeDmsMapClass] !== "object") cur[activeDmsMapClass] = {};
+
+      let matched = 0;
+      baseFields.forEach((f) => {
+        const nk = normMatchKey(f.key);
+        const nl = normMatchKey(f.label);
+        const candidates = Array.from(new Set([nk, nl, ...(DMS_SYNONYM_MAP[nk] || [])])).filter(Boolean);
+        let hit = dmsProps.find((p) => candidates.includes(normMatchKey(p.name)));
+        if (!hit) {
+          hit = dmsProps.find((p) => {
+            const pn = normMatchKey(p.name);
+            return pn.length >= 4 && candidates.some((c) => c.length >= 4 && (pn.includes(c) || c.includes(pn)));
+          });
+        }
+        if (hit) {
+          cur[activeDmsMapClass][f.key] = hit.id;
+          matched++;
+        }
+      });
+      saveDmsMappingObj(cur, true);
+      showToast(
+        matched > 0
+          ? `✨ Auto-Map berhasil! ${matched} field ${clsObj.name} otomatis dipetakan ke Property ID DMS.`
+          : `Tidak ditemukan nama Property DMS yang cocok otomatis untuk ${clsObj.name}.`,
+        matched > 0 ? "success" : "warn",
+        4500
+      );
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "✨ Auto-Map 1-Klik dari DMS"; }
+    }
+  });
+
+  // 1-Click Environment Configuration Migration Snapshot (Dev -> Staging -> Production)
+  document.getElementById("exportSnapshotBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("exportSnapshotBtn");
+    const box = document.getElementById("snapshotResultBox");
+    const snapshot_name = (document.getElementById("snapshotExportName")?.value || "OCR On-Premise Snapshot").trim();
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ Mengemas..."; }
+    try {
+      const res = await apiFetch("/api/admin/config/snapshot/export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ snapshot_name }),
+      });
+      const bundle = await res.json();
+      if (!res.ok) { showToast(bundle.detail || "Gagal export snapshot.", "error"); return; }
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${snapshot_name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      const c = bundle.counts || {};
+      const msg = `✅ Snapshot diekspor: ${c.classes || 0} Class, ${c.workflows || 0} Workflow, ${c.templates || 0} Template, ${c.learning_rules || 0} Learning Rules, ${c.vocabulary || 0} Kamus, ${c.settings || 0} Pengaturan DMS/Sistem.`;
+      if (box) { box.textContent = msg; box.classList.remove("hidden"); }
+      showToast(msg, "success", 5000);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "📦 Export Snapshot (.JSON)"; }
+    }
+  });
+
+  document.getElementById("importSnapshotBtn")?.addEventListener("click", async () => {
+    const inp = document.getElementById("snapshotImportFile");
+    const box = document.getElementById("snapshotResultBox");
+    const btn = document.getElementById("importSnapshotBtn");
+    const file = inp?.files?.[0];
+    if (!file) { showToast("Pilih file Snapshot .JSON terlebih dahulu.", "warn"); return; }
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ Menerapkan..."; }
+    try {
+      const bundle = JSON.parse(await file.text());
+      const res = await apiFetch("/api/admin/config/snapshot/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bundle }),
+      });
+      const d = await res.json();
+      if (!res.ok) { showToast(d.detail || "Gagal import snapshot.", "error", 5000); return; }
+      if (box) { box.textContent = `✅ ${d.detail}`; box.classList.remove("hidden"); }
+      showToast(d.detail || "Snapshot berhasil diterapkan!", "success", 5500);
+      loadEnterpriseHub();
+    } catch (err) {
+      showToast(`File Snapshot JSON tidak valid: ${err.message}`, "error");
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "📥 Import & Terapkan"; }
+    }
+  });
+
   document.getElementById("fillDmsPresetBtn")?.addEventListener("click", () => {
     const preset = {
       ktp: { nik: 1025, nama: 1026, alamat: 1027 },
@@ -5509,6 +5941,66 @@
       }
     });
   });
+
+  // Sidebar collapsible nav groups (default collapsed so sidebar stays compact) & anti-autofill quick menu search
+  (function initSidebarMenuUx() {
+    const STORAGE_KEY = "ocr_admin_nav_collapsed_v2";
+    let collapsed = {};
+    try { collapsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch {}
+
+    document.querySelectorAll(".cms-nav-section[data-nav-group]").forEach((sec) => {
+      const gid = sec.getAttribute("data-nav-group");
+      const btn = sec.querySelector(".cms-nav-group-toggle");
+      if (!btn) return;
+      // Default to collapsed (true) unless user explicitly opened it before
+      const isCol = collapsed[gid] !== undefined ? Boolean(collapsed[gid]) : true;
+      sec.classList.toggle("group-collapsed", isCol);
+      btn.setAttribute("aria-expanded", isCol ? "false" : "true");
+
+      btn.addEventListener("click", () => {
+        const nowCol = sec.classList.toggle("group-collapsed");
+        btn.setAttribute("aria-expanded", nowCol ? "false" : "true");
+        collapsed[gid] = nowCol;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(collapsed)); } catch {}
+      });
+    });
+
+    const searchInp = document.getElementById("sidebarMenuSearch");
+    if (searchInp) {
+      // Prevent browser password manager autofill ("admin") on load
+      searchInp.value = "";
+      searchInp.addEventListener("focus", () => { searchInp.removeAttribute("readonly"); });
+      searchInp.addEventListener("mousedown", () => { searchInp.removeAttribute("readonly"); });
+      setTimeout(() => {
+        if (document.activeElement !== searchInp && searchInp.value) searchInp.value = "";
+      }, 400);
+
+      searchInp.addEventListener("input", () => {
+        const q = searchInp.value.trim().toLowerCase();
+        document.querySelectorAll(".cms-nav-section").forEach((sec) => {
+          let visibleCount = 0;
+          sec.querySelectorAll(".cms-nav-item").forEach((item) => {
+            const label = (item.textContent || "").toLowerCase();
+            const kw = (item.getAttribute("data-keywords") || "").toLowerCase();
+            const match = !q || label.includes(q) || kw.includes(q);
+            item.style.display = match ? "" : "none";
+            if (match) visibleCount++;
+          });
+          sec.style.display = visibleCount > 0 ? "" : "none";
+          if (q && visibleCount > 0) {
+            sec.classList.remove("group-collapsed");
+          } else if (!q) {
+            const gid = sec.getAttribute("data-nav-group");
+            const btn = sec.querySelector(".cms-nav-group-toggle");
+            if (btn) {
+              const isCol = collapsed[gid] !== undefined ? Boolean(collapsed[gid]) : true;
+              sec.classList.toggle("group-collapsed", isCol);
+            }
+          }
+        });
+      });
+    }
+  })();
 
   bootstrapAdmin();
 })();

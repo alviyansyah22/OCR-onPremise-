@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Admin CMS — OCR On-Premise</title>
   <link rel="stylesheet" href="/static/styles.css?v=20261216h" />
-  <link rel="stylesheet" href="/static/admin.css?v=20261216h" />
+  <link rel="stylesheet" href="/static/admin.css?v=20261222k" />
 </head>
 <body class="cms-body">
   <!-- Admin Login Overlay -->
@@ -65,85 +65,128 @@
         </button>
       </div>
 
+      <div class="cms-nav-search-wrap">
+        <input id="sidebarMenuSearch" name="cms_menu_filter_x" type="text" class="cms-nav-search" placeholder="🔍 Cari menu..." autocomplete="new-password" spellcheck="false" readonly />
+      </div>
+
       <nav class="cms-nav" id="cmsNav">
-        <div class="cms-nav-group">Utama</div>
-        <button class="cms-nav-item active" data-section="dashboard" title="Dashboard">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span>
-          <span class="nav-label">Dashboard</span>
-        </button>
-        <button class="cms-nav-item" data-section="verification" title="Antrean Verifikasi">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg></span>
-          <span class="nav-label">Antrean Verifikasi</span>
-          <span id="sidebarVerifyBadge" class="sidebar-badge hidden">0</span>
-        </button>
+        <!-- 1. UTAMA -->
+        <div class="cms-nav-section" data-nav-group="utama">
+          <div class="cms-nav-group">Utama</div>
+          <div class="cms-nav-group-body">
+            <button class="cms-nav-item active" data-section="dashboard" data-keywords="dashboard ringkasan statistik home" title="Dashboard">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span>
+              <span class="nav-label">Dashboard</span>
+            </button>
+            <button class="cms-nav-item" data-section="verification" data-keywords="antrean verifikasi approval review koreksi" title="Antrean Verifikasi">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg></span>
+              <span class="nav-label">Antrean Verifikasi</span>
+              <span id="sidebarVerifyBadge" class="sidebar-badge hidden">0</span>
+            </button>
+          </div>
+        </div>
 
-        <div class="cms-nav-group">Konfigurasi IDP</div>
-        <button class="cms-nav-item" data-section="classes" title="Class & Metadata">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></svg></span>
-          <span class="nav-label">Class &amp; Metadata</span>
-        </button>
-        <button class="cms-nav-item" data-section="workflows" title="Workflow Builder">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg></span>
-          <span class="nav-label">Workflow Builder</span>
-        </button>
-        <button class="cms-nav-item" data-section="templates" title="Template Layout">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg></span>
-          <span class="nav-label">Template Layout</span>
-        </button>
-        <button class="cms-nav-item" data-section="learning" title="Learning Center">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3Z"/></svg></span>
-          <span class="nav-label">Learning Center</span>
-          <span id="sidebarPendingBadge" class="sidebar-badge hidden">0</span>
-        </button>
-        <button class="cms-nav-item" data-section="vocabulary" title="Kamus & Dataset">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg></span>
-          <span class="nav-label">Kamus &amp; Dataset</span>
-        </button>
+        <!-- 2. OPERASIONAL -->
+        <div class="cms-nav-section group-collapsed" data-nav-group="operasional">
+          <button type="button" class="cms-nav-group cms-nav-group-toggle" aria-expanded="false">
+            <span>Operasional</span>
+            <span class="cms-nav-chevron">▾</span>
+          </button>
+          <div class="cms-nav-group-body">
+            <button class="cms-nav-item" data-section="history" data-keywords="riwayat edit dokumen hasil ocr" title="Riwayat & Edit">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
+              <span class="nav-label">Riwayat &amp; Edit</span>
+            </button>
+            <button class="cms-nav-item" data-section="batches" data-keywords="monitor batch upload massal" title="Monitor Batch">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></span>
+              <span class="nav-label">Monitor Batch</span>
+            </button>
+            <button class="cms-nav-item" data-section="deliveries" data-keywords="delivery async queue export dlq pengiriman" title="Delivery & Async Queue">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></span>
+              <span class="nav-label">Delivery &amp; Async</span>
+            </button>
+          </div>
+        </div>
 
-        <div class="cms-nav-group">Operasional OCR</div>
-        <button class="cms-nav-item" data-section="history" title="Riwayat & Edit">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
-          <span class="nav-label">Riwayat &amp; Edit</span>
-        </button>
-        <button class="cms-nav-item" data-section="batches" title="Monitor Batch">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg></span>
-          <span class="nav-label">Monitor Batch</span>
-        </button>
-        <button class="cms-nav-item" data-section="deliveries" title="Delivery & Async Queue">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></span>
-          <span class="nav-label">Delivery &amp; Async</span>
-        </button>
+        <!-- 3. DESAIN & AI IDP -->
+        <div class="cms-nav-section group-collapsed" data-nav-group="idp">
+          <button type="button" class="cms-nav-group cms-nav-group-toggle" aria-expanded="false">
+            <span>Desain &amp; AI IDP</span>
+            <span class="cms-nav-chevron">▾</span>
+          </button>
+          <div class="cms-nav-group-body">
+            <button class="cms-nav-item" data-section="classes" data-keywords="class metadata ktp npwp kk paspor invoice" title="Class & Metadata">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2H2v10l9.29 9.29c.94.94 2.48.94 3.42 0l6.58-6.58c.94-.94.94-2.48 0-3.42L12 2Z"/><path d="M7 7h.01"/></svg></span>
+              <span class="nav-label">Class &amp; Metadata</span>
+            </button>
+            <button class="cms-nav-item" data-section="workflows" data-keywords="workflow builder alur approval export" title="Workflow Builder">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg></span>
+              <span class="nav-label">Workflow Builder</span>
+            </button>
+            <button class="cms-nav-item" data-section="templates" data-keywords="template layout zona roi" title="Template Layout">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg></span>
+              <span class="nav-label">Template Layout</span>
+            </button>
+            <button class="cms-nav-item" data-section="learning" data-keywords="learning center koreksi ai latihan" title="Learning Center">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3Z"/></svg></span>
+              <span class="nav-label">Learning Center</span>
+              <span id="sidebarPendingBadge" class="sidebar-badge hidden">0</span>
+            </button>
+            <button class="cms-nav-item" data-section="vocabulary" data-keywords="kamus dataset kosakata typo" title="Kamus & Dataset">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg></span>
+              <span class="nav-label">Kamus &amp; Dataset</span>
+            </button>
+          </div>
+        </div>
 
-        <div class="cms-nav-group">Sistem &amp; Integrasi</div>
-        <button class="cms-nav-item" data-section="webhooks" title="Webhooks">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>
-          <span class="nav-label">Webhooks</span>
-        </button>
-        <button class="cms-nav-item" data-section="users" title="User & Permission">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
-          <span class="nav-label">User &amp; Permission</span>
-        </button>
-        <button class="cms-nav-item" data-section="settings" title="Pengaturan & Backup">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span>
-          <span class="nav-label">Pengaturan &amp; Backup</span>
-        </button>
-        <button class="cms-nav-item" data-section="apikeys" title="API Keys">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg></span>
-          <span class="nav-label">API Keys</span>
-        </button>
-        <button class="cms-nav-item" data-section="enterprise" title="Enterprise & Lisensi">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
-          <span class="nav-label">Enterprise &amp; Lisensi</span>
-        </button>
-        <button class="cms-nav-item" data-section="audit" title="Audit Log">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
-          <span class="nav-label">Audit Log</span>
-        </button>
-        <a href="/lb/dashboard" target="_blank" rel="noopener noreferrer" class="cms-nav-item" style="text-decoration:none;" title="Cluster & 3-Tier Control Plane (/lb/dashboard)">
-          <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="6" rx="1.5"/><rect x="2" y="15" width="20" height="6" rx="1.5"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/><path d="M12 9v6"/></svg></span>
-          <span class="nav-label">Cluster &amp; 3-Tier</span>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;opacity:0.65;"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-        </a>
+        <!-- 4. INTEGRASI & KONEKTOR -->
+        <div class="cms-nav-section group-collapsed" data-nav-group="integrasi">
+          <button type="button" class="cms-nav-group cms-nav-group-toggle" aria-expanded="false">
+            <span>Integrasi &amp; Konektor</span>
+            <span class="cms-nav-chevron">▾</span>
+          </button>
+          <div class="cms-nav-group-body">
+            <button class="cms-nav-item" data-section="enterprise" data-keywords="dms ecm mfiles email imap ldap lisensi enterprise konektor" title="DMS, Email & Lisensi">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+              <span class="nav-label">DMS, Email &amp; Lisensi</span>
+            </button>
+            <button class="cms-nav-item" data-section="webhooks" data-keywords="webhooks callback erp notifikasi" title="Webhooks">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></span>
+              <span class="nav-label">Webhooks</span>
+            </button>
+            <button class="cms-nav-item" data-section="apikeys" data-keywords="api keys token akses integrasi" title="API Keys">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg></span>
+              <span class="nav-label">API Keys</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 5. KEAMANAN & SISTEM -->
+        <div class="cms-nav-section group-collapsed" data-nav-group="sistem">
+          <button type="button" class="cms-nav-group cms-nav-group-toggle" aria-expanded="false">
+            <span>Keamanan &amp; Sistem</span>
+            <span class="cms-nav-chevron">▾</span>
+          </button>
+          <div class="cms-nav-group-body">
+            <button class="cms-nav-item" data-section="users" data-keywords="user permission role akses operator admin" title="User & Permission">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+              <span class="nav-label">User &amp; Permission</span>
+            </button>
+            <button class="cms-nav-item" data-section="audit" data-keywords="audit log keamanan jejak aktivitas" title="Audit Log">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></span>
+              <span class="nav-label">Audit Log</span>
+            </button>
+            <button class="cms-nav-item" data-section="settings" data-keywords="pengaturan backup engine ocr storage retensi" title="Pengaturan & Backup">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg></span>
+              <span class="nav-label">Pengaturan &amp; Backup</span>
+            </button>
+            <a href="/lb/dashboard" target="_blank" rel="noopener noreferrer" class="cms-nav-item" data-keywords="cluster 3-tier load balancer node scaling" style="text-decoration:none;" title="Cluster & 3-Tier Control Plane (/lb/dashboard)">
+              <span class="nav-ico" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="6" rx="1.5"/><rect x="2" y="15" width="20" height="6" rx="1.5"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/><path d="M12 9v6"/></svg></span>
+              <span class="nav-label">Cluster &amp; 3-Tier</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;opacity:0.65;"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </a>
+          </div>
+        </div>
       </nav>
 
       <div class="cms-sidebar-footer">
@@ -572,27 +615,124 @@
 
         <!-- ==================== 5. MANAJEMEN USER ==================== -->
         <section id="sec-users" class="cms-section hidden">
-          <div class="panel">
-            <h2 class="panel-title">Manajemen Akun User &amp; Role</h2>
-            <p class="subtitle">Kelola akun <strong>Operator</strong> (akses Portal User <code>/user</code>) dan <strong>Administrator</strong> (akses penuh CMS <code>/admin</code>).</p>
+          <!-- KPI Summary Strip -->
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:14px;">
+            <div class="ops-kpi-card" style="padding:12px 14px;">
+              <div id="userKpiTotal" class="ops-kpi-val" style="font-size:22px;">0</div>
+              <div class="ops-kpi-lbl">Total Akun User</div>
+            </div>
+            <div class="ops-kpi-card" style="padding:12px 14px;">
+              <div id="userKpiActive" class="ops-kpi-val" style="font-size:22px;color:#15803d;">0</div>
+              <div class="ops-kpi-lbl">Akun Aktif</div>
+            </div>
+            <div class="ops-kpi-card" style="padding:12px 14px;">
+              <div id="userKpiAdmins" class="ops-kpi-val" style="font-size:22px;color:#b45309;">0</div>
+              <div class="ops-kpi-lbl">Administrator</div>
+            </div>
+            <div class="ops-kpi-card" style="padding:12px 14px;">
+              <div id="userKpiOperators" class="ops-kpi-val" style="font-size:22px;color:#1d4ed8;">0</div>
+              <div class="ops-kpi-lbl">Operator Portal</div>
+            </div>
+          </div>
 
-            <div class="learning-add-grid mt-md" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));">
-              <input id="newUserUsername" type="text" placeholder="Username (misal: staf_finance)" />
-              <input id="newUserFullName" type="text" placeholder="Nama lengkap" />
-              <input id="newUserPassword" type="password" placeholder="Password (min. 8 kar + huruf/angka)" />
-              <select id="newUserRole" class="input-select">
-                <option value="operator">Role: Operator (/user)</option>
-                <option value="admin">Role: Admin (/admin + /user)</option>
-              </select>
-              <input id="newUserDept" type="text" placeholder="Departemen (mis. Finance / HRD / ALL)" value="ALL" />
-              <input id="newUserDocTypes" type="text" placeholder="Akses Class (mis. invoice,ktp / kosong=semua)" />
-              <button id="createUserBtn" class="btn btn-primary btn-sm">+ Buat User</button>
+          <div class="panel">
+            <!-- Header + Toggle Create User Form -->
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--border, #e2e8f0);">
+              <div>
+                <h2 class="panel-title" style="margin:0;">Manajemen Akun User, Isolasi Class &amp; Role</h2>
+                <p class="subtitle" style="margin:3px 0 0 0;">Kelola akun <strong>Operator</strong> (akses Portal User <code>/user</code>) dan <strong>Administrator</strong> (akses penuh CMS <code>/admin</code>) beserta isolasi Departemen &amp; Class dokumen.</p>
+              </div>
+              <button id="toggleNewUserPanelBtn" type="button" class="btn btn-primary btn-sm" style="padding:9px 15px;">+ Tambah User Baru</button>
             </div>
 
-            <div class="table-wrap mt-lg">
+            <!-- Collapsible Clean 2-Column Create User Form -->
+            <div id="newUserFormPanel" class="hidden" style="margin-top:14px;padding:16px;border:1px solid #bfdbfe;border-radius:12px;background:linear-gradient(135deg,#f8fafc 0%,#eff6ff 100%);">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+                <div style="font-weight:700;font-size:13.5px;color:#1e3a8a;">👤 Buat Akun User Baru</div>
+                <button id="closeNewUserPanelBtn" type="button" class="btn btn-ghost btn-xs">Tutup ✕</button>
+              </div>
+              <div class="settings-grid">
+                <div class="input-group">
+                  <label for="newUserUsername">Username <span style="color:#dc2626;">*</span></label>
+                  <input id="newUserUsername" type="text" placeholder="Contoh: staf_finance" autocomplete="off" />
+                </div>
+                <div class="input-group">
+                  <label for="newUserFullName">Nama Lengkap</label>
+                  <input id="newUserFullName" type="text" placeholder="Contoh: Budi Santoso — Finance" />
+                </div>
+                <div class="input-group">
+                  <label for="newUserPassword">Password <span style="color:#dc2626;">*</span> <span class="muted" style="font-weight:400;">(min. 8 kar, huruf &amp; angka)</span></label>
+                  <div style="display:flex;gap:6px;">
+                    <input id="newUserPassword" type="password" placeholder="Masukkan password kuat" style="flex:1;" autocomplete="new-password" />
+                    <button id="toggleNewUserPassBtn" type="button" class="btn btn-outline btn-sm" title="Tampilkan / Sembunyikan Password">👁️</button>
+                    <button id="genNewUserPassBtn" type="button" class="btn btn-outline btn-sm" title="Generate Password Kuat">🎲</button>
+                  </div>
+                </div>
+                <div class="input-group">
+                  <label for="newUserRole">Role Akses</label>
+                  <select id="newUserRole" class="input-select">
+                    <option value="operator">Operator — Portal User (/user)</option>
+                    <option value="admin">Administrator — Akses Penuh (/admin + /user)</option>
+                  </select>
+                </div>
+                <div class="input-group">
+                  <label for="newUserDept">Departemen / Unit Kerja</label>
+                  <input id="newUserDept" type="text" list="userDeptSuggestions" placeholder="ALL / Finance / HRD / Legal" value="ALL" />
+                  <datalist id="userDeptSuggestions">
+                    <option value="ALL"></option>
+                    <option value="Finance"></option>
+                    <option value="HRD"></option>
+                    <option value="Legal"></option>
+                    <option value="Operasional"></option>
+                    <option value="Procurement"></option>
+                    <option value="IT"></option>
+                  </datalist>
+                </div>
+                <div class="input-group">
+                  <label>Isolasi Akses Class Dokumen</label>
+                  <label class="check-item" style="margin-top:6px;cursor:pointer;">
+                    <input id="newUserAllClassesCb" type="checkbox" checked />
+                    <span><strong>🌐 Izinkan Semua Class Dokumen</strong> (hapus centang untuk batasi per Class)</span>
+                  </label>
+                </div>
+                <div id="newUserClassPickerWrap" class="hidden" style="grid-column:1/-1;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#ffffff;">
+                  <div style="font-size:11.5px;font-weight:700;color:#475569;margin-bottom:8px;">Pilih Class Dokumen yang Boleh Diakses User Ini:</div>
+                  <div id="newUserClassChips" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+                <button id="cancelNewUserBtn" type="button" class="btn btn-outline btn-sm">Batal</button>
+                <button id="createUserBtn" type="button" class="btn btn-primary btn-sm" style="padding:8px 18px;">💾 Simpan &amp; Buat User</button>
+              </div>
+            </div>
+
+            <!-- Filter & Search Bar -->
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px;">
+              <input id="usersSearchInput" type="text" placeholder="🔍 Cari username, nama, atau departemen..." style="flex:1;min-width:220px;height:36px;padding:0 12px;border:1px solid #cbd5e1;border-radius:9px;font-size:13px;" autocomplete="off" />
+              <select id="usersRoleFilter" class="input-select" style="width:165px;height:36px;">
+                <option value="">Semua Role</option>
+                <option value="admin">Administrator</option>
+                <option value="operator">Operator</option>
+              </select>
+              <select id="usersStatusFilter" class="input-select" style="width:155px;height:36px;">
+                <option value="">Semua Status</option>
+                <option value="active">Aktif</option>
+                <option value="inactive">Nonaktif</option>
+              </select>
+            </div>
+
+            <div class="table-wrap mt-md">
               <table class="data-table">
                 <thead>
-                  <tr><th>ID</th><th>Username</th><th>Nama Lengkap</th><th>Role &amp; Departemen</th><th>Ringkasan Permission</th><th>Status</th><th>Login Terakhir</th><th>Aksi</th></tr>
+                  <tr>
+                    <th>Akun User</th>
+                    <th>Role &amp; Departemen</th>
+                    <th>Akses Class Dokumen</th>
+                    <th>Ringkasan Permission</th>
+                    <th>Status</th>
+                    <th>Login Terakhir</th>
+                    <th style="text-align:right;">Aksi</th>
+                  </tr>
                 </thead>
                 <tbody id="usersTableBody"></tbody>
               </table>
@@ -655,6 +795,15 @@
                   <input id="setWorkflowStrict" type="checkbox" checked />
                   <span><strong>🔒 Aktifkan Workflow Export Gate</strong> (dokumen wajib lolos validasi &amp; finalisasi/approval sebelum tombol Export terbuka)</span>
                 </label>
+              </div>
+
+              <div class="input-group mt-md">
+                <label for="setDuplicateMode">Mode Deteksi Dokumen Duplikat &amp; Smart Re-Scan</label>
+                <select id="setDuplicateMode" class="input-select" style="width:100%;">
+                  <option value="warn">🔔 Peringatan &amp; Smart Re-Scan (Disarankan — Non-Blocking, aman untuk Learning &amp; Sales foto ulang)</option>
+                  <option value="strict">🛡️ Ketat Produksi (Duplikat Approved otomatis masuk Antrean Verifikasi)</option>
+                  <option value="off">⚪ Nonaktif (Matikan pengecekan duplikat)</option>
+                </select>
               </div>
 
               <div class="mt-lg" style="display:flex;gap:10px;justify-content:flex-end;">
@@ -898,9 +1047,33 @@
               </div>
             </div>
           </div>
+          <!-- 1-Click Environment Migration Snapshot Panel (Dev -> Staging -> Production) -->
+          <div class="panel mt-lg" style="border:1px solid #bfdbfe;background:linear-gradient(135deg,#eff6ff 0%,#ffffff 60%,#f0fdf4 100%);">
+            <div class="toolbar" style="margin-bottom:8px;">
+              <div>
+                <h2 class="panel-title" style="margin:0;">🚀 Snapshot Migrasi Lingkungan 1-Klik (Dev → Staging → Production)</h2>
+                <p class="subtitle" style="margin:4px 0 0 0;">Kemas seluruh <strong>Class &amp; Metadata, Workflow Builder, Template Layout, Learning Rules, Field Aliases, Kamus, dan Pemetaan DMS</strong> dalam 1 file portabel (tanpa password/riwayat OCR) untuk deploy cepat ke server klien.</p>
+              </div>
+            </div>
+            <div class="settings-grid mt-md">
+              <div class="input-group">
+                <label for="snapshotExportName">Nama Paket Snapshot</label>
+                <div style="display:flex;gap:8px;">
+                  <input id="snapshotExportName" type="text" value="OCR On-Premise Production Snapshot" style="flex:1;" />
+                  <button id="exportSnapshotBtn" type="button" class="btn btn-primary btn-sm" style="white-space:nowrap;">📦 Export Snapshot (.JSON)</button>
+                </div>
+              </div>
+              <div class="input-group">
+                <label for="snapshotImportFile">Terapkan Snapshot di Server Ini (Idempoten — Aman Tanpa Duplikat)</label>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <input id="snapshotImportFile" type="file" accept=".json" style="flex:1;font-size:12px;" />
+                  <button id="importSnapshotBtn" type="button" class="btn btn-success btn-sm" style="white-space:nowrap;">📥 Import &amp; Terapkan</button>
+                </div>
+              </div>
+            </div>
+            <div id="snapshotResultBox" class="hidden" style="margin-top:10px;padding:10px 14px;border-radius:10px;font-size:12.5px;background:#f0fdf4;border:1px solid #86efac;color:#166534;"></div>
+          </div>
         </section>
-
-        <!-- ==================== 8. ANTREAN VERIFIKASI ==================== -->
         <section id="sec-verification" class="cms-section hidden">
           <div class="panel">
             <div class="toolbar">
@@ -1803,7 +1976,10 @@
                   <input id="dmsSearchPropId" type="text" value="1099" placeholder="Mis. 1099 (Property ID Status di DMS)" />
                 </div>
                 <div class="input-group" style="grid-column:1/-1;">
-                  <label id="dmsStatusFlowLabel">Alur Perubahan Nilai Status (ID Antrean → ID Sedang Proses [opsional] → ID Selesai)</label>
+                  <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:4px;">
+                    <label id="dmsStatusFlowLabel" style="margin:0;">Alur Perubahan Nilai Status (ID Antrean → ID Sedang Proses [opsional] → ID Selesai)</label>
+                    <button id="discoverDmsSchemaBtn" type="button" class="btn btn-outline btn-xs">🔍 Muat Daftar Status &amp; Property dari DMS</button>
+                  </div>
                   <div style="display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:8px;align-items:center;">
                     <input id="dmsSearchVal" type="text" value="2" placeholder="Antrean (mis. 2 = Waiting)" />
                     <span style="font-weight:700;color:#64748b;">→</span>
@@ -1812,6 +1988,7 @@
                     <input id="dmsDoneVal" type="text" value="1" placeholder="Selesai (mis. 1 = Process is Complete)" />
                   </div>
                   <small id="dmsStatusHint" class="muted" style="font-size:11px;margin-top:4px;">Mode Dropdown / Value List: masukkan angka <strong>ID Item</strong> dari Value List DMS (contoh: <code>2</code> = Waiting, <code>5</code> = In Progress, <code>1</code> = Process is Complete).</small>
+                  <div id="dmsDiscoverStatusPanel" class="hidden" style="margin-top:8px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #bfdbfe;font-size:12px;"></div>
                 </div>
                 <div class="input-group" id="dmsWfStateDoneGroup" style="grid-column:1/-1;">
                   <label>Workflow State ID Selesai <span class="muted" style="font-weight:400;">(Opsional — isi jika selain ubah Status juga ingin memindahkan State Workflow DMS)</span></label>
@@ -1828,8 +2005,9 @@
                   <div class="muted" style="font-size:11.5px;">Tentukan field hasil OCR mana yang akan diisikan ke Property ID DMS secara otomatis.</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                  <button id="fillDmsPresetBtn" type="button" class="btn btn-outline btn-xs">✨ Isi Contoh Mapping</button>
-                  <button id="toggleDmsJsonBtn" type="button" class="btn btn-outline btn-xs">{ } Mode JSON Lanjutan</button>
+                  <button id="autoMapDmsBtn" type="button" class="btn btn-primary btn-xs">✨ Auto-Map 1-Klik dari DMS</button>
+                  <button id="fillDmsPresetBtn" type="button" class="btn btn-outline btn-xs">📋 Contoh Mapping</button>
+                  <button id="toggleDmsJsonBtn" type="button" class="btn btn-outline btn-xs">{ } Mode JSON</button>
                 </div>
               </div>
 
@@ -2015,50 +2193,101 @@
     </div>
   </div>
 
-  <!-- User Permission Modal -->
+  <!-- User Permission & Profile Modal -->
   <div id="permModal" class="modal hidden">
-    <div class="modal-card" style="max-width:740px;">
+    <div class="modal-card" style="max-width:780px;max-height:90vh;display:flex;flex-direction:column;">
       <div class="modal-header">
         <div>
-          <h3 id="permModalTitle">Atur Permission User</h3>
+          <h3 id="permModalTitle">Edit User &amp; Permission</h3>
           <p id="permModalMeta" class="subtitle"></p>
         </div>
         <button id="closePermModal" class="btn btn-ghost btn-sm">Tutup ✕</button>
       </div>
-      <div class="modal-body">
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
-          <label style="font-size:13px;font-weight:600;">Role:</label>
-          <select id="permRoleSelect" class="input-select" style="width:190px;">
-            <option value="operator">Operator (/user)</option>
-            <option value="admin">Administrator (/admin)</option>
-          </select>
-          <button type="button" id="presetOperatorBtn" class="btn btn-outline btn-sm">Preset Operator</button>
-          <button type="button" id="presetAdminBtn" class="btn btn-outline btn-sm">Preset Admin Penuh</button>
+      <div class="modal-body" style="overflow-y:auto;">
+        <!-- Account Info & Password Reset -->
+        <div class="settings-grid" style="margin-bottom:14px;padding:12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;">
+          <div class="input-group" style="margin:0;">
+            <label for="permFullNameInput">Nama Lengkap</label>
+            <input id="permFullNameInput" type="text" placeholder="Nama lengkap user" />
+          </div>
+          <div class="input-group" style="margin:0;">
+            <label for="permDeptInput">Departemen</label>
+            <input id="permDeptInput" type="text" list="userDeptSuggestions" placeholder="ALL / Finance / HRD" />
+          </div>
+          <div class="input-group" style="margin:0;">
+            <label for="permRoleSelect">Role</label>
+            <select id="permRoleSelect" class="input-select">
+              <option value="operator">Operator (/user)</option>
+              <option value="admin">Administrator (/admin)</option>
+            </select>
+          </div>
+          <div class="input-group" style="margin:0;">
+            <label for="permNewPasswordInput">Reset Password <span class="muted" style="font-weight:400;">(kosongkan jika tidak ganti)</span></label>
+            <div style="display:flex;gap:6px;">
+              <input id="permNewPasswordInput" type="password" placeholder="Password baru (min. 8 kar)" style="flex:1;" autocomplete="new-password" />
+              <button id="togglePermPassBtn" type="button" class="btn btn-outline btn-xs" title="Tampilkan / Sembunyikan">👁️</button>
+              <button id="genPermPassBtn" type="button" class="btn btn-outline btn-xs" title="Generate Password Kuat">🎲</button>
+            </div>
+          </div>
         </div>
 
-        <h4 class="sub-section-title">Izin Portal User (Operasional OCR)</h4>
+        <!-- Visual Class Access Isolation -->
+        <div style="margin-bottom:14px;padding:12px;border-radius:10px;background:#ffffff;border:1px solid #e2e8f0;">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <span style="font-size:12.5px;font-weight:700;color:#0f172a;">🏷️ Isolasi Akses Class Dokumen</span>
+            <label class="check-item" style="font-size:12px;cursor:pointer;">
+              <input id="permAllClassesCb" type="checkbox" checked />
+              <span><strong>🌐 Semua Class (ALL)</strong></span>
+            </label>
+          </div>
+          <div id="permClassChips" class="hidden" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+        </div>
+
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+          <span style="font-size:12px;font-weight:700;color:#475569;">⚡ Preset Role Standar:</span>
+          <button type="button" id="presetOperatorBtn" class="btn btn-outline btn-xs">👤 Operator</button>
+          <button type="button" id="presetVerifierBtn" class="btn btn-outline btn-xs">✅ Verifikator</button>
+          <button type="button" id="presetAuditorBtn" class="btn btn-outline btn-xs">🔎 Auditor (Read-Only)</button>
+          <button type="button" id="presetAdminBtn" class="btn btn-outline btn-xs">👑 Admin Penuh (18/18)</button>
+        </div>
+
+        <h4 class="sub-section-title">1. Operasional Portal User (6 Izin)</h4>
         <div class="perm-grid">
           <label class="perm-check"><input type="checkbox" data-perm="can_ocr_single" /><span>Proses OCR Single File</span></label>
-          <label class="perm-check"><input type="checkbox" data-perm="can_ocr_batch" /><span>Proses Batch Upload Banyak File</span></label>
-          <label class="perm-check"><input type="checkbox" data-perm="can_edit_result" /><span>Edit Teks, Tambah Metadata &amp; Simpan Koreksi</span></label>
-          <label class="perm-check"><input type="checkbox" data-perm="can_export" /><span>Export Hasil (.TXT / .JSON / .XLSX)</span></label>
-          <label class="perm-check"><input type="checkbox" data-perm="can_use_hybrid" /><span>Gunakan Engine Hybrid (Paddle + Tesseract)</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_ocr_batch" /><span>Proses Batch Upload &amp; Auto-Split Bundel</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_edit_result" /><span>Edit Teks, Koreksi Field &amp; Simpan</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_export" /><span>Export Hasil (.TXT / .JSON / .XLSX / .PDF)</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_use_hybrid" /><span>Gunakan Engine Hybrid / AI Lanjutan</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_view_unmasked_pii" /><span>Lihat &amp; Export Data PII Tanpa Sensor (UU PDP)</span></label>
         </div>
 
-        <h4 class="sub-section-title mt-md">Izin Admin CMS</h4>
+        <h4 class="sub-section-title mt-md">2. Verifikasi &amp; Manajemen Dokumen (3 Izin)</h4>
         <div class="perm-grid">
-          <label class="perm-check"><input type="checkbox" data-perm="can_view_history" /><span>Akses Riwayat &amp; Edit</span></label>
-          <label class="perm-check"><input type="checkbox" data-perm="can_approve_learning" /><span>Setujui / Tolak Learning Center</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_view_history" /><span>Akses Riwayat Dokumen &amp; Monitor Batch</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_verify_documents" /><span>Setujui / Tolak Antrean Verifikasi</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_delete_documents" /><span>Hapus Dokumen Riwayat (Sensitif)</span></label>
+        </div>
+
+        <h4 class="sub-section-title mt-md">3. Desain &amp; AI IDP (4 Izin)</h4>
+        <div class="perm-grid">
+          <label class="perm-check"><input type="checkbox" data-perm="can_manage_classes" /><span>Kelola Class &amp; Metadata Dokumen</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_manage_workflows" /><span>Kelola Workflow Builder &amp; Export Dinamis</span></label>
           <label class="perm-check"><input type="checkbox" data-perm="can_manage_templates" /><span>Kelola Template Layout</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_approve_learning" /><span>Kelola Learning Center &amp; Kamus</span></label>
+        </div>
+
+        <h4 class="sub-section-title mt-md">4. Integrasi, Keamanan &amp; Sistem (5 Izin)</h4>
+        <div class="perm-grid">
+          <label class="perm-check"><input type="checkbox" data-perm="can_manage_integrations" /><span>Kelola DMS Connector, Email IMAP, LDAP &amp; Webhooks</span></label>
           <label class="perm-check"><input type="checkbox" data-perm="can_manage_users" /><span>Kelola User &amp; Permission</span></label>
-          <label class="perm-check"><input type="checkbox" data-perm="can_manage_settings" /><span>Ubah Pengaturan Sistem (Size File, PDF)</span></label>
+          <label class="perm-check"><input type="checkbox" data-perm="can_manage_settings" /><span>Kelola Pengaturan, Backup &amp; Snapshot Migrasi</span></label>
           <label class="perm-check"><input type="checkbox" data-perm="can_manage_api_keys" /><span>Kelola API Keys</span></label>
           <label class="perm-check"><input type="checkbox" data-perm="can_view_audit" /><span>Lihat Audit Log</span></label>
         </div>
       </div>
       <div class="modal-footer">
-        <span class="muted" style="font-size:12px;">Perubahan permission berlaku langsung untuk user tersebut.</span>
-        <button id="savePermBtn" class="btn btn-primary">Simpan Permission</button>
+        <span class="muted" style="font-size:12px;">Perubahan profil, akses Class &amp; permission berlaku langsung.</span>
+        <button id="savePermBtn" class="btn btn-primary">💾 Simpan Perubahan</button>
       </div>
     </div>
   </div>
@@ -2094,7 +2323,7 @@
   </div>
 
   <div id="globalToast" class="global-toast hidden"></div>
-  <script src="/static/admin.js?v=20261222h"></script>
+  <script src="/static/admin.js?v=20261223a"></script>
   <script src="/static/help.js?v=20261218a"></script>
 </body>
 </html>

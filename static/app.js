@@ -171,7 +171,12 @@
     if (batchModeBtn) batchModeBtn.classList.toggle("hidden", perms.can_ocr_batch === false);
     if (hybridChip && perms.can_use_hybrid === false) {
       hybridChip.disabled = true;
+      hybridChip.classList.remove("active");
       hybridChipDesc.textContent = "Tidak diizinkan untuk akun ini";
+      if (selectedEngine === "hybrid") {
+        selectedEngine = "paddleocr";
+        document.querySelector('.engine-chip[data-engine="paddleocr"]')?.classList.add("active");
+      }
     }
     if (saveCorrectionBtn && perms.can_edit_result === false) {
       saveCorrectionBtn.classList.add("hidden");
@@ -275,6 +280,7 @@
         const meRes = await apiFetch("/api/auth/me");
         if (meRes.ok) {
           const me = await meRes.json();
+          window._currentAuthUser = me;
           userLabel.textContent = me.actor;
           logoutBtn.classList.remove("hidden");
           if (adminCmsLink) adminCmsLink.classList.toggle("hidden", me.role !== "admin");
@@ -1267,7 +1273,66 @@
 
     renderStructured(page);
     renderCanvas(page);
+    renderDuplicateAlertBanner(lastResult);
     if (typeof refreshWorkflowState === "function") refreshWorkflowState();
+  }
+
+  function renderDuplicateAlertBanner(res) {
+    const banner = document.getElementById("duplicateAlertBanner");
+    if (!banner) return;
+    const dup = res?.duplicate_info || res?.pages?.[0]?.structured?.duplicate_info;
+    if (!dup || !dup.message) {
+      banner.classList.add("hidden");
+      banner.innerHTML = "";
+      return;
+    }
+    const isRescan = dup.kind === "rescan";
+    banner.style.background = isRescan ? "#eff6ff" : "#fffbeb";
+    banner.style.border = isRescan ? "1px solid #93c5fd" : "1px solid #fcd34d";
+    banner.style.color = isRescan ? "#1e3a8a" : "#92400e";
+    const icon = isRescan ? "🔄" : "⚠️";
+    const title = isRescan ? "Upload Ulang (Smart Re-Scan)" : "Potensi Dokumen Duplikat";
+    const canReplace = Boolean(res?.document_id && dup.previous_document_id && res.document_id !== dup.previous_document_id);
+    const btnLabel = isRescan ? "✨ Gantikan Versi Lama" : "🗑️ Hapus Versi Lama";
+    banner.innerHTML = `
+      <div style="flex:1;min-width:240px;line-height:1.45;">
+        <div style="font-weight:700;margin-bottom:2px;">${icon} ${escapeHtml(title)}</div>
+        <div>${escapeHtml(dup.message)}</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        ${canReplace ? `<button id="replacePrevDocBtn" type="button" class="btn ${isRescan ? "btn-primary" : "btn-outline"} btn-sm" style="white-space:nowrap;">${btnLabel}</button>` : ""}
+        <button id="dismissDupBannerBtn" type="button" class="btn btn-ghost btn-sm">Tutup ✕</button>
+      </div>
+    `;
+    banner.classList.remove("hidden");
+
+    document.getElementById("dismissDupBannerBtn")?.addEventListener("click", () => {
+      banner.classList.add("hidden");
+    });
+    document.getElementById("replacePrevDocBtn")?.addEventListener("click", async () => {
+      const btn = document.getElementById("replacePrevDocBtn");
+      if (btn) { btn.disabled = true; btn.textContent = "⏳ Menggantikan..."; }
+      try {
+        const r = await apiFetch(`/api/history/${encodeURIComponent(res.document_id)}/replace/${encodeURIComponent(dup.previous_document_id)}`, {
+          method: "POST",
+        });
+        const d = await r.json();
+        if (!r.ok) {
+          showToast(d.detail || "Gagal menggantikan versi lama.", "error");
+          if (btn) { btn.disabled = false; btn.textContent = btnLabel; }
+          return;
+        }
+        banner.style.background = "#f0fdf4";
+        banner.style.border = "1px solid #86efac";
+        banner.style.color = "#166534";
+        banner.innerHTML = `<div><strong>✅ ${escapeHtml(d.detail || "Versi lama berhasil digantikan!")}</strong></div>`;
+        if (res.duplicate_info) delete res.duplicate_info;
+        showToast(d.detail || "Versi lama berhasil digantikan!", "success");
+      } catch (err) {
+        showToast(err.message || "Gagal menggantikan versi lama.", "error");
+        if (btn) { btn.disabled = false; btn.textContent = btnLabel; }
+      }
+    });
   }
 
   function syncCurrentEditsToResult() {
@@ -3209,12 +3274,21 @@
       window._activeDocClasses = classes;
       if (!classes.length || !docTypeGroup) return;
 
+      const allowedCodes = new Set(classes.map((c) => c.code));
+      if (selectedDocType !== "auto" && !allowedCodes.has(selectedDocType)) {
+        selectedDocType = "auto";
+      }
+
+      const me = window._currentAuthUser || null;
+      const isRestricted = me && me.role !== "admin" && Array.isArray(me.allowed_doc_types) && me.allowed_doc_types.length > 0;
       docTypeGroup.innerHTML = "";
       const autoBtn = document.createElement("button");
       autoBtn.type = "button";
       autoBtn.className = selectedDocType === "auto" ? "doc-chip chip-wide active" : "doc-chip chip-wide";
       autoBtn.dataset.type = "auto";
-      autoBtn.innerHTML = `<span class="chip-title">✨ Auto-Deteksi Jenis Dokumen</span><span class="chip-desc">Otomatis mengenali KTP, Invoice, NPWP, Surat Jalan, dll.</span>`;
+      autoBtn.innerHTML = isRestricted
+        ? `<span class="chip-title">✨ Auto-Deteksi (Akses Terbatas)</span><span class="chip-desc">Khusus Class diizinkan: ${escapeHtml(classes.map((c) => c.name).join(", "))}</span>`
+        : `<span class="chip-title">✨ Auto-Deteksi Jenis Dokumen</span><span class="chip-desc">Otomatis mengenali KTP, Invoice, NPWP, Surat Jalan, dll.</span>`;
       docTypeGroup.appendChild(autoBtn);
 
       classes.forEach((c) => {

@@ -793,3 +793,131 @@ def push_document_to_dms(doc: Dict[str, Any], dest_cfg: Optional[Dict[str, Any]]
         "ok": True,
         "detail": f"Berhasil push {len(prop_updates)} property ke DMS (Obj #{obj_id}), status '{done_value}', & Check-In.",
     }
+
+
+def discover_dms_schema(override: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Auto-discover full DMS Properties, Status Value List items, and Workflow States for 1-Click Auto-Map."""
+    cfg = dict(get_system_settings())
+    if override:
+        for k, v in override.items():
+            if v is not None and v != "":
+                cfg[k] = v
+    try:
+        provider, base_url, headers, verify_ssl = _authenticate_dms(cfg)
+    except Exception as exc:
+        return {"ok": False, "detail": f"Gagal terhubung ke DMS: {exc}"}
+
+    if provider == "generic_rest":
+        return {
+            "ok": True,
+            "provider": provider,
+            "properties": [],
+            "status_value_lists": [],
+            "workflows": [],
+            "detail": "Mode Generic DMS REST aktif — gunakan pemetaan nama field JSON secara langsung.",
+        }
+
+    properties: List[Dict[str, Any]] = []
+    status_value_lists: List[Dict[str, Any]] = []
+    workflows: List[Dict[str, Any]] = []
+
+    # 1. Fetch all Property Definitions
+    try:
+        rp = requests.get(f"{base_url}/structure/properties.aspx", headers=headers, timeout=15, verify=verify_ssl)
+        if rp.status_code == 200 and isinstance(rp.json(), list):
+            for p in rp.json():
+                if not isinstance(p, dict) or p.get("ID") is None:
+                    continue
+                properties.append(
+                    {
+                        "id": int(p["ID"]),
+                        "name": str(p.get("Name") or ""),
+                        "data_type": int(p.get("DataType") or 1),
+                        "value_list_id": p.get("ValueList"),
+                    }
+                )
+    except Exception:
+        pass
+
+    # 2. Fetch Value List items for lookup properties related to Status / OCR (or configured search_property_id)
+    sel_pid = _extract_numeric_id(_cfg_get(cfg, "dms_search_property_id", "mfiles_search_property_id", ""))
+    seen_vls = set()
+    for p in properties:
+        vl_id = p.get("value_list_id")
+        if not vl_id or p.get("data_type") not in (9, 10):
+            continue
+        is_status_prop = (
+            (sel_pid.isdigit() and p["id"] == int(sel_pid))
+            or any(k in p["name"].lower() for k in ("status", "ocr", "state"))
+        )
+        if not is_status_prop or vl_id in seen_vls or len(status_value_lists) >= 6:
+            continue
+        seen_vls.add(vl_id)
+        try:
+            rv = requests.get(f"{base_url}/valuelists/{vl_id}/items", headers=headers, timeout=10, verify=verify_ssl)
+            if rv.status_code == 200:
+                vdata = rv.json()
+                raw_items = vdata.get("Items") if isinstance(vdata, dict) else vdata
+                if isinstance(raw_items, list):
+                    items_clean = [
+                        {"id": it.get("ID"), "name": str(it.get("Name") or "")}
+                        for it in raw_items[:40]
+                        if isinstance(it, dict) and it.get("ID") is not None
+                    ]
+                    if items_clean:
+                        status_value_lists.append(
+                            {
+                                "property_id": p["id"],
+                                "property_name": p["name"],
+                                "value_list_id": vl_id,
+                                "items": items_clean,
+                            }
+                        )
+        except Exception:
+            pass
+
+    # 3. Fetch Workflows & States (for Workflow State trigger mode)
+    try:
+        rw = requests.get(f"{base_url}/structure/workflows.aspx", headers=headers, timeout=10, verify=verify_ssl)
+        if rw.status_code == 200 and isinstance(rw.json(), list):
+            for wf in rw.json()[:10]:
+                if not isinstance(wf, dict) or wf.get("ID") is None:
+                    continue
+                wf_id = wf["ID"]
+                wf_states: List[Dict[str, Any]] = []
+                try:
+                    rs = requests.get(
+                        f"{base_url}/structure/workflows/{wf_id}/states.aspx",
+                        headers=headers,
+                        timeout=8,
+                        verify=verify_ssl,
+                    )
+                    if rs.status_code == 200 and isinstance(rs.json(), list):
+                        wf_states = [
+                            {"id": st.get("ID"), "name": str(st.get("Name") or "")}
+                            for st in rs.json()[:30]
+                            if isinstance(st, dict) and st.get("ID") is not None
+                        ]
+                except Exception:
+                    pass
+                workflows.append(
+                    {
+                        "id": wf_id,
+                        "name": str(wf.get("Name") or ""),
+                        "states": wf_states,
+                    }
+                )
+    except Exception:
+        pass
+
+    return {
+        "ok": True,
+        "provider": provider,
+        "properties": properties,
+        "status_value_lists": status_value_lists,
+        "workflows": workflows,
+        "detail": (
+            f"Auto-Discovery DMS berhasil! Ditemukan {len(properties)} Property, "
+            f"{len(status_value_lists)} Value List Status, dan {len(workflows)} Workflow siap dipakai."
+        ),
+    }

@@ -33,14 +33,24 @@ from app.config import (
 )
 
 DEFAULT_ADMIN_PERMISSIONS: Dict[str, bool] = {
+    # 1. Operasional Portal User (6)
     "can_ocr_single": True,
     "can_ocr_batch": True,
     "can_edit_result": True,
     "can_export": True,
     "can_use_hybrid": True,
+    "can_view_unmasked_pii": True,
+    # 2. Verifikasi & Manajemen Dokumen (3)
     "can_view_history": True,
+    "can_verify_documents": True,
+    "can_delete_documents": True,
+    # 3. Desain & AI IDP (4)
+    "can_manage_classes": True,
+    "can_manage_workflows": True,
     "can_manage_templates": True,
     "can_approve_learning": True,
+    # 4. Integrasi, Keamanan & Sistem (5)
+    "can_manage_integrations": True,
     "can_manage_users": True,
     "can_manage_settings": True,
     "can_manage_api_keys": True,
@@ -48,14 +58,24 @@ DEFAULT_ADMIN_PERMISSIONS: Dict[str, bool] = {
 }
 
 DEFAULT_OPERATOR_PERMISSIONS: Dict[str, bool] = {
+    # 1. Operasional Portal User (6)
     "can_ocr_single": True,
     "can_ocr_batch": True,
     "can_edit_result": True,
     "can_export": True,
     "can_use_hybrid": True,
+    "can_view_unmasked_pii": True,
+    # 2. Verifikasi & Manajemen Dokumen (3)
     "can_view_history": False,
+    "can_verify_documents": False,
+    "can_delete_documents": False,
+    # 3. Desain & AI IDP (4)
+    "can_manage_classes": False,
+    "can_manage_workflows": False,
     "can_manage_templates": False,
     "can_approve_learning": False,
+    # 4. Integrasi, Keamanan & Sistem (5)
+    "can_manage_integrations": False,
     "can_manage_users": False,
     "can_manage_settings": False,
     "can_manage_api_keys": False,
@@ -938,6 +958,133 @@ def get_batch_with_documents(batch_id: str) -> Optional[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
+_UNIQUE_KEY_FIELDS_BY_CLASS: Dict[str, List[str]] = {
+    "ktp": ["nik"],
+    "npwp": ["no_npwp", "nik_npwp16"],
+    "kk": ["no_kk"],
+    "paspor": ["no_paspor"],
+    "sim": ["no_sim"],
+    "kartu_indonesia_sehat": ["nomor_kartu", "nik"],
+    "stnk": ["nomor_registrasi", "nomor_rangka"],
+    "invoice": ["invoice_number"],
+    "faktur_pajak": ["nomor_faktur"],
+    "kwitansi": ["nomor_kwitansi", "no_kwitansi"],
+    "po": ["po_number", "nomor_po"],
+    "surat_jalan": ["nomor_surat_jalan", "no_surat_jalan", "delivery_number"],
+    "kontrak": ["nomor_kontrak"],
+}
+
+
+def extract_unique_doc_key(doc_type: str, structured: Optional[Dict[str, Any]]) -> str:
+    """Extract a normalized unique business identifier (e.g. 'ktp:3374091408630002', 'invoice:inv-2026-0099')."""
+    dt = str(doc_type or "general").strip().lower()
+    if not isinstance(structured, dict):
+        return ""
+    fields = structured.get("fields") if isinstance(structured.get("fields"), dict) else structured
+    if not isinstance(fields, dict):
+        return ""
+    cand_keys = _UNIQUE_KEY_FIELDS_BY_CLASS.get(dt) or ["invoice_number", "nomor_faktur", "nik", "no_npwp", "no_kk", "no_paspor"]
+    for k in cand_keys:
+        raw = str(fields.get(k) or "").strip()
+        if not raw or raw.lower() in ("-", "null", "none", "n/a"):
+            continue
+        norm = re.sub(r"[^A-Za-z0-9]", "", raw).upper()
+        if len(norm) >= 5:
+            return f"{dt}:{norm}"[:180]
+    return ""
+
+
+def find_duplicate_document(
+    file_sha256: str = "",
+    unique_doc_key: str = "",
+    exclude_doc_id: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Find the most recent existing document matching exact file SHA-256 or normalized unique business key."""
+    sha = str(file_sha256 or "").strip().lower()
+    ukey = str(unique_doc_key or "").strip()
+    if not sha and not ukey:
+        return None
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            if sha:
+                if exclude_doc_id:
+                    cur.execute(
+                        """
+                        SELECT id, filename, doc_type, avg_confidence, verification_status,
+                               created_by, created_at, file_sha256, unique_doc_key
+                        FROM ocr_documents
+                        WHERE file_sha256 = %s AND id::text <> %s
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        (sha, str(exclude_doc_id)),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT id, filename, doc_type, avg_confidence, verification_status,
+                               created_by, created_at, file_sha256, unique_doc_key
+                        FROM ocr_documents
+                        WHERE file_sha256 = %s
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        (sha,),
+                    )
+                row = cur.fetchone()
+                if row:
+                    return {
+                        "match_type": "exact_file",
+                        "document_id": str(row["id"]),
+                        "filename": row["filename"],
+                        "doc_type": row["doc_type"],
+                        "avg_confidence": float(row["avg_confidence"] or 0.0),
+                        "verification_status": row["verification_status"] or "approved",
+                        "created_by": row["created_by"] or "unknown",
+                        "created_at": row["created_at"].isoformat() if row.get("created_at") else "",
+                        "unique_doc_key": row.get("unique_doc_key") or "",
+                    }
+            if ukey:
+                if exclude_doc_id:
+                    cur.execute(
+                        """
+                        SELECT id, filename, doc_type, avg_confidence, verification_status,
+                               created_by, created_at, file_sha256, unique_doc_key
+                        FROM ocr_documents
+                        WHERE unique_doc_key = %s AND id::text <> %s
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        (ukey, str(exclude_doc_id)),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        SELECT id, filename, doc_type, avg_confidence, verification_status,
+                               created_by, created_at, file_sha256, unique_doc_key
+                        FROM ocr_documents
+                        WHERE unique_doc_key = %s
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        (ukey,),
+                    )
+                row = cur.fetchone()
+                if row:
+                    return {
+                        "match_type": "same_unique_key",
+                        "document_id": str(row["id"]),
+                        "filename": row["filename"],
+                        "doc_type": row["doc_type"],
+                        "avg_confidence": float(row["avg_confidence"] or 0.0),
+                        "verification_status": row["verification_status"] or "approved",
+                        "created_by": row["created_by"] or "unknown",
+                        "created_at": row["created_at"].isoformat() if row.get("created_at") else "",
+                        "unique_doc_key": row.get("unique_doc_key") or "",
+                    }
+    return None
+
+
 def save_ocr_document(
     result: Dict[str, Any],
     file_ext: str,
@@ -947,6 +1094,8 @@ def save_ocr_document(
     verification_status: str = "approved",
     validation_issues: Optional[List[str]] = None,
     external_ref_id: str = "",
+    file_sha256: str = "",
+    unique_doc_key: str = "",
 ) -> str:
     pages = result.get("pages", [])
     combined_text = "\n\n".join(p.get("full_text", "") for p in pages).strip()
@@ -956,6 +1105,9 @@ def save_ocr_document(
         else 0.0
     )
     first_structured = pages[0].get("structured", {}) if pages else {}
+    eff_ukey = str(unique_doc_key or "").strip() or extract_unique_doc_key(
+        result.get("doc_type", "general"), first_structured
+    )
 
     # Strip base64 preview images before persisting JSONB to keep DB lean
     clean_result = {
@@ -973,9 +1125,10 @@ def save_ocr_document(
                     batch_id, filename, file_ext, file_size_bytes, doc_type, engine,
                     total_pages, processed_pages, avg_confidence, elapsed_seconds,
                     full_text, structured_data, raw_result, created_by,
-                    verification_status, validation_issues, external_ref_id
+                    verification_status, validation_issues, external_ref_id,
+                    file_sha256, unique_doc_key
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
                 (
@@ -996,6 +1149,8 @@ def save_ocr_document(
                     verification_status,
                     Jsonb(validation_issues or []),
                     str(external_ref_id or "").strip()[:160],
+                    str(file_sha256 or "").strip().lower()[:64],
+                    eff_ukey[:180],
                 ),
             )
             doc_id = str(cur.fetchone()["id"])
@@ -2659,6 +2814,10 @@ def _ensure_workflows_table_and_seed() -> None:
             cur.execute("ALTER TABLE document_workflows ADD COLUMN IF NOT EXISTS export_destinations JSONB NOT NULL DEFAULT '[]'::jsonb")
             cur.execute("ALTER TABLE ocr_documents ADD COLUMN IF NOT EXISTS workflow_state JSONB NOT NULL DEFAULT '{}'::jsonb")
             cur.execute("ALTER TABLE ocr_documents ADD COLUMN IF NOT EXISTS external_ref_id VARCHAR(160) DEFAULT ''")
+            cur.execute("ALTER TABLE ocr_documents ADD COLUMN IF NOT EXISTS file_sha256 VARCHAR(64) DEFAULT ''")
+            cur.execute("ALTER TABLE ocr_documents ADD COLUMN IF NOT EXISTS unique_doc_key VARCHAR(180) DEFAULT ''")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_ocr_docs_sha256 ON ocr_documents (file_sha256) WHERE file_sha256 <> ''")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_ocr_docs_unique_key ON ocr_documents (unique_doc_key) WHERE unique_doc_key <> ''")
             cur.execute("SELECT COUNT(*) AS cnt FROM document_workflows")
             if int(cur.fetchone()["cnt"] or 0) == 0:
                 for wf in DEFAULT_WORKFLOWS_SEED:
